@@ -1,0 +1,31 @@
+# Canonical task runner & toolchain specification (mlops-initialization)
+[tools]
+python = "3.14"
+uv = "latest"
+
+[tasks.install]
+description = "Install and synchronize all Python dependencies and groups via uv"
+run = "uv sync --all-groups"
+
+[tasks.format]
+description = "Format Python source and notebooks with Ruff"
+run = "uv run ruff format src tests beijingpm25new.ipynb"
+
+[tasks.check]
+description = "Run Ruff linter and ty static type checker"
+run = [
+  "uv run ruff check src tests",
+  "uv run ty check src",
+]
+
+[tasks.test]
+description = "Run pytest test suite"
+run = "uv run pytest"
+
+[tasks.build]
+description = "Build wheel and sdist distributions via uv"
+run = "uv build"
+
+[tasks.all]
+description = "Full quality gate: format -> check -> test -> build"
+depends = ["format", "check", "test", "build"]

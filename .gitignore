@@ -1,0 +1,40 @@
+# --- Virtual Environments & Secrets ---
+.venv/
+venv/
+ENV/
+.env
+.env.*
+!.env.example
+
+# --- Python & Tooling Caches ---
+__pycache__/
+*.py[cod]
+*$py.class
+.cache/
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+.ipynb_checkpoints/
+
+# --- Packaging & Build Artifacts ---
+build/
+dist/
+*.egg-info/
+wheels/
+
+# --- MLflow & Local Experiment Outputs ---
+mlflow.db
+mlflow.db-*
+mlruns/
+mlartifacts/
+artifacts/
+models/
+outputs/
+
+# --- OS & IDE ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json

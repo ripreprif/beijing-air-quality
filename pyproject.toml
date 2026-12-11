@@ -1,0 +1,55 @@
+[project]
+name = "beijing-pm25"
+version = "0.1.0"
+description = "CRISP-DM & MLOps time-series forecasting benchmark on Beijing PM2.5 comparing scikit-learn pipelines and Google Research TimesFM v3.0."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "Arief" }]
+dependencies = [
+  "huggingface-hub>=0.30.0",
+  "loguru>=0.7.3",
+  "matplotlib>=3.10.0",
+  "mlflow>=3.1.0",
+  "numpy>=2.1.0",
+  "pandas>=2.2.3",
+  "pydantic>=2.10.0",
+  "safetensors>=0.5.3",
+  "scikit-learn>=1.6.0",
+  "scipy>=1.14.0",
+]
+
+[project.optional-dependencies]
+timesfm = [
+  "torch>=2.6.0",
+]
+
+[project.scripts]
+beijing-pm25 = "beijing_pm25:main"
+
+[dependency-groups]
+notebook = [
+  "ipykernel>=6.29.5",
+  "jupyter>=1.1.1",
+  "nbconvert>=7.16.6",
+]
+dev = [
+  "pytest>=8.3.0",
+  "ruff>=0.11.0",
+  "ty>=0.0.1a0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.15"]
+build-backend = "uv_build"
