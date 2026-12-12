@@ -22,8 +22,17 @@ dependencies = [
 
 [project.optional-dependencies]
 timesfm = [
+  "timesfm @ git+https://github.com/google-research/timesfm.git",
   "torch>=2.6.0",
 ]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
 
 [project.scripts]
 beijing-pm25 = "beijing_pm25:main"
