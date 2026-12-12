@@ -1,10 +1,82 @@
-# --- Virtual Environments & Secrets ---
+# --- Virtual Environments ---
 .venv/
 venv/
 ENV/
+env/
+
+# --- Secrets, Environment Variables, & Credentials (SENSITIVE) ---
 .env
 .env.*
+*.env
 !.env.example
+!.env.template
+
+# API keys, tokens (Hugging Face, MLflow, Cloud), & auth files
+.hf_token
+hf_token*
+*api_key*
+*apikey*
+*auth_token*
+credentials.json
+client_secret*.json
+service-account*.json
+*service_account*.json
+
+# Secret & local override configs (OmegaConf / YAML / JSON / TOML)
+secrets.yaml
+secrets.yml
+secrets.json
+secrets.toml
+*secret*.yaml
+*secret*.yml
+*secret*.json
+*secret*.toml
+configs/*.local.yaml
+configs/*.local.yml
+*.override.yaml
+
+# Streamlit secrets (allow non-sensitive UI config.toml, block secrets.toml)
+.streamlit/*
+!.streamlit/config.toml
+
+# Private keys, SSH keys, & SSL/TLS certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.ppk
+id_rsa*
+id_ed25519*
+
+# Cloud & Infrastructure local credentials
+.aws/
+.gcp/
+.azure/
+.terraform/
+*.tfvars
+docker-compose.override.yml
+
+# --- Local Databases, Logs, & Heavy Model Weights ---
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+logs/
+mlruns/
+mlartifacts/
+artifacts/
+models/
+outputs/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
 
 # --- Python & Tooling Caches ---
 __pycache__/
@@ -15,6 +87,8 @@ __pycache__/
 .ruff_cache/
 .ty_cache/
 .ipynb_checkpoints/
+.coverage
+htmlcov/
 
 # --- Packaging & Build Artifacts ---
 build/
@@ -22,18 +96,10 @@ dist/
 *.egg-info/
 wheels/
 
-# --- MLflow & Local Experiment Outputs ---
-mlflow.db
-mlflow.db-*
-mlruns/
-mlartifacts/
-artifacts/
-models/
-outputs/
-
 # --- OS & IDE ---
 .DS_Store
 Thumbs.db
+Desktop.ini
 .idea/
 .vscode/*
 !.vscode/settings.json
