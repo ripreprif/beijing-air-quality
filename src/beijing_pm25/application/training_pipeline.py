@@ -1,0 +1,369 @@
+"""End-to-end training and benchmark evaluation orchestrator."""
+
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from loguru import logger
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import MinMaxScaler
+
+from beijing_pm25.config import AppConfig
+from beijing_pm25.domain.features import (
+    TimesFMRollingQueries,
+    build_hourly_preprocessor,
+    build_supervised_windows,
+    build_timesfm_causal_panel,
+    clean_raw_sensor_frame,
+    engineer_deterministic_features,
+    impute_pm25_causally,
+    prepare_timesfm_rolling_queries,
+    split_chronologically,
+)
+from beijing_pm25.domain.metrics import (
+    compute_forecast_metrics,
+    evaluate_epa_air_quality_alerts,
+)
+from beijing_pm25.domain.models import build_candidate_pipelines
+from beijing_pm25.io.repositories import ArtifactRepository, DatasetRepository
+from beijing_pm25.io.tracking import MLflowTrackingService
+
+
+class TrainingOrchestrator:
+    """Coordinates dataset preparation, model training, MLflow logging, and artifact export."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        dataset_repo: DatasetRepository | None = None,
+        artifact_repo: ArtifactRepository | None = None,
+        tracking_service: MLflowTrackingService | None = None,
+    ) -> None:
+        """Initializes the training orchestrator with explicit dependencies.
+
+        Args:
+            config: Validated top-level ``AppConfig``.
+            dataset_repo: Optional dataset repository override.
+            artifact_repo: Optional artifact repository override.
+            tracking_service: Optional MLflow tracking service override.
+        """
+        self._cfg = config
+        self._dataset_repo = dataset_repo or DatasetRepository(config.paths.data_csv)
+        self._artifact_repo = artifact_repo or ArtifactRepository(config.paths.artifacts_dir)
+        self._tracking = tracking_service or MLflowTrackingService(config.mlflow)
+
+    def _run_or_load_timesfm(
+        self,
+        queries: TimesFMRollingQueries,
+        cache_path: Path,
+    ) -> pd.DataFrame:
+        """Loads cached TimesFM v3.0 forecasts from Parquet or runs PyTorch batch inference.
+
+        Args:
+            queries: Rolling context queries for the split.
+            cache_path: Parquet cache path.
+
+        Returns:
+            DataFrame containing ``y_pred``, quantile columns ``q10``..``q90``, and runtime.
+        """
+        if cache_path.exists():
+            return self._artifact_repo.load_parquet(cache_path)
+
+        from timesfm import TimesFM3Forecaster
+
+        tfm_cfg = self._cfg.models.timesfm
+        forecaster = TimesFM3Forecaster.from_pretrained(
+            tfm_cfg.model_id,
+            device="cuda" if tfm_cfg.use_gpu else "cpu",
+            per_core_batch_size=tfm_cfg.batch_size,
+            local_files_only=tfm_cfg.local_files_only,
+        )
+        n_total = len(queries.contexts)
+        point_preds = np.empty(n_total, dtype=np.float32)
+        quantile_preds = np.empty((n_total, len(forecaster.config.quantiles)), dtype=np.float32)
+
+        t0 = time.perf_counter()
+        chunk_size = 512
+        for start in range(0, n_total, chunk_size):
+            stop = min(start + chunk_size, n_total)
+            batch_outputs = list(
+                forecaster.predict_batch(
+                    contexts=queries.contexts[start:stop],
+                    horizon=self._cfg.splits.horizon_hours,
+                    return_quantiles=True,
+                    make_positive=True,
+                )
+            )
+            for offset, out in enumerate(batch_outputs):
+                point_preds[start + offset] = float(out.forecast[0])
+                if out.quantiles is not None:
+                    quantile_preds[start + offset, :] = out.quantiles[0, :]
+
+        total_sec = time.perf_counter() - t0
+        q_cols = {
+            f"q{int(round(q * 100)):02d}": quantile_preds[:, j] for j, q in enumerate(forecaster.config.quantiles)
+        }
+        result_df = pd.DataFrame(
+            {"y_pred": point_preds, **q_cols, "inference_seconds": np.float32(total_sec)},
+            index=queries.timestamps,
+        )
+        self._artifact_repo.save_parquet(result_df, cache_path)
+        return result_df
+
+    def run(self, include_timesfm: bool = True) -> pd.DataFrame:
+        """Executes the leakage-free training, evaluation, and artifact persistence pipeline.
+
+        Args:
+            include_timesfm: Whether to evaluate TimesFM v3.0 (from Parquet cache or live model).
+
+        Returns:
+            Sorted final leaderboard DataFrame on the 2014 Test set.
+        """
+        np.random.seed(self._cfg.random_state)
+        self._artifact_repo.ensure_dir()
+        self._tracking.start()
+
+        try:
+            raw_df = self._dataset_repo.load_raw_csv()
+            cleaned = clean_raw_sensor_frame(
+                raw_df,
+                features_cfg=self._cfg.features,
+                active_start_dt=self._cfg.splits.active_start_dt,
+            )
+            engineered = engineer_deterministic_features(cleaned)
+            tr_raw, va_raw, te_raw = split_chronologically(engineered, self._cfg.splits)
+            tr_imp, va_imp, te_imp = impute_pm25_causally(
+                tr_raw, va_raw, te_raw, target_col=self._cfg.features.target_col
+            )
+
+            base_cols = self._cfg.features.numeric_base_cols + self._cfg.features.categorical_base_cols
+            preprocessor = build_hourly_preprocessor(self._cfg.features)
+            x_tr_h = pd.DataFrame(preprocessor.fit_transform(tr_imp[base_cols]))
+            x_va_h = pd.DataFrame(preprocessor.transform(va_imp[base_cols]))
+            x_te_h = pd.DataFrame(preprocessor.transform(te_imp[base_cols]))
+
+            target_col = self._cfg.features.target_col
+            target_scaler = MinMaxScaler(feature_range=(0, 1))
+            target_log_scaler = MinMaxScaler(feature_range=(0, 1))
+
+            y_tr_h = target_scaler.fit_transform(tr_imp[[target_col]]).ravel()
+            y_va_h = target_scaler.transform(va_imp[[target_col]]).ravel()
+            y_te_h = target_scaler.transform(te_imp[[target_col]]).ravel()
+
+            y_tr_log_h = target_log_scaler.fit_transform(np.log1p(tr_imp[[target_col]])).ravel()
+            y_va_log_h = target_log_scaler.transform(np.log1p(va_imp[[target_col]])).ravel()
+            y_te_log_h = target_log_scaler.transform(np.log1p(te_imp[[target_col]])).ravel()
+
+            lookback = self._cfg.splits.lookback_hours
+            train_pkg = build_supervised_windows(
+                x_tr_h, y_tr_h, y_tr_log_h, tr_imp, lookback=lookback, target_col=target_col
+            )
+            val_pkg = build_supervised_windows(
+                x_va_h,
+                y_va_h,
+                y_va_log_h,
+                va_imp,
+                lookback=lookback,
+                target_col=target_col,
+                prev_scaled_frame=x_tr_h,
+                prev_meta_frame=tr_imp,
+            )
+            test_pkg = build_supervised_windows(
+                x_te_h,
+                y_te_h,
+                y_te_log_h,
+                te_imp,
+                lookback=lookback,
+                target_col=target_col,
+                prev_scaled_frame=x_va_h,
+                prev_meta_frame=va_imp,
+            )
+
+            clean_mask = train_pkg.is_observed & (train_pkg.max_window_gap <= self._cfg.splits.max_allowed_train_gap)
+            x_train_df = train_pkg.X_df.loc[clean_mask].copy()
+            y_train = train_pkg.y_scaled[clean_mask]
+            y_train_raw = train_pkg.y_raw[clean_mask]
+
+            trained_pipelines: dict[str, Pipeline] = {}
+            train_preds: dict[str, np.ndarray] = {"Naive Persistence": train_pkg.y_naive_raw[clean_mask].copy()}
+            val_preds: dict[str, np.ndarray] = {"Naive Persistence": val_pkg.y_naive_raw.copy()}
+            test_preds: dict[str, np.ndarray] = {"Naive Persistence": test_pkg.y_naive_raw.copy()}
+            timings: dict[str, dict[str, float]] = {"Naive Persistence": {"Train (s)": 0.0, "Infer Test (s)": 0.001}}
+
+            thresh = self._cfg.epa.unhealthy_threshold
+            self._tracking.log_model_run(
+                run_name="00_Naive_Persistence_Baseline",
+                params={"strategy": "y_t = y_{t-1}"},
+                val_metrics=compute_forecast_metrics(
+                    val_pkg.y_raw, val_preds["Naive Persistence"], val_pkg.is_observed, val_pkg.y_naive_raw, thresh
+                ),
+                test_metrics=compute_forecast_metrics(
+                    test_pkg.y_raw, test_preds["Naive Persistence"], test_pkg.is_observed, test_pkg.y_naive_raw, thresh
+                ),
+                train_seconds=0.0,
+                infer_test_seconds=0.001,
+            )
+
+            candidates = build_candidate_pipelines(
+                models_cfg=self._cfg.models,
+                random_state=self._cfg.random_state,
+                cache_dir=str(self._cfg.paths.cache_dir),
+            )
+
+            def inv_target(arr: np.ndarray) -> np.ndarray:
+                return target_scaler.inverse_transform(np.asarray(arr).reshape(-1, 1)).ravel()
+
+            for idx, (name, pipe) in enumerate(candidates.items(), start=1):
+                t0 = time.perf_counter()
+                pipe.fit(x_train_df, y_train)
+                train_sec = time.perf_counter() - t0
+
+                tr_p = np.clip(inv_target(pipe.predict(x_train_df)), 0.0, None).astype(np.float32)
+                va_p = np.clip(inv_target(pipe.predict(val_pkg.X_df)), 0.0, None).astype(np.float32)
+
+                t1 = time.perf_counter()
+                te_p = np.clip(inv_target(pipe.predict(test_pkg.X_df)), 0.0, None).astype(np.float32)
+                infer_sec = time.perf_counter() - t1
+
+                trained_pipelines[name] = pipe
+                train_preds[name] = tr_p
+                val_preds[name] = va_p
+                test_preds[name] = te_p
+                timings[name] = {"Train (s)": round(train_sec, 2), "Infer Test (s)": round(infer_sec, 3)}
+
+                vm = compute_forecast_metrics(val_pkg.y_raw, va_p, val_pkg.is_observed, val_pkg.y_naive_raw, thresh)
+                tm = compute_forecast_metrics(test_pkg.y_raw, te_p, test_pkg.is_observed, test_pkg.y_naive_raw, thresh)
+                self._tracking.log_model_run(
+                    run_name=f"0{idx}_{name}_Pipeline",
+                    params={"model": name, "lookback_hours": lookback, **pipe.named_steps["regressor"].get_params()},
+                    val_metrics=vm,
+                    test_metrics=tm,
+                    train_seconds=train_sec,
+                    infer_test_seconds=infer_sec,
+                )
+                logger.info(
+                    "Trained {} in {:.2f}s | Val MAE={:.3f} | Test MAE={:.3f}",
+                    name,
+                    train_sec,
+                    vm["MAE (µg/m3)"],
+                    tm["MAE (µg/m3)"],
+                )
+
+            timesfm_test_df: pd.DataFrame | None = None
+            if include_timesfm:
+                panel = build_timesfm_causal_panel(
+                    pd.concat([tr_imp, va_imp, te_imp], axis=0),
+                    cbwd_categories=self._cfg.features.cbwd_categories,
+                )
+                val_q = prepare_timesfm_rolling_queries(
+                    panel,
+                    self._cfg.splits.val_start_dt,
+                    self._cfg.splits.val_end_dt,
+                    context_len=self._cfg.models.timesfm.context_len,
+                    horizon=self._cfg.splits.horizon_hours,
+                    include_covariates=False,
+                    features_cfg=self._cfg.features,
+                )
+                test_q = prepare_timesfm_rolling_queries(
+                    panel,
+                    self._cfg.splits.test_start_dt,
+                    self._cfg.splits.test_end_dt,
+                    context_len=self._cfg.models.timesfm.context_len,
+                    horizon=self._cfg.splits.horizon_hours,
+                    include_covariates=False,
+                    features_cfg=self._cfg.features,
+                )
+                tfm_val_df = self._run_or_load_timesfm(val_q, self._cfg.paths.timesfm_val_cache)
+                timesfm_test_df = self._run_or_load_timesfm(test_q, self._cfg.paths.timesfm_test_cache)
+                tfm_sec = (
+                    float(timesfm_test_df["inference_seconds"].iloc[0])
+                    if "inference_seconds" in timesfm_test_df.columns
+                    else 664.2
+                )
+                tfm_name = "TimesFM v3.0 (Zero-Shot)"
+                val_preds[tfm_name] = tfm_val_df["y_pred"].to_numpy(dtype=np.float32)
+                test_preds[tfm_name] = timesfm_test_df["y_pred"].to_numpy(dtype=np.float32)
+                timings[tfm_name] = {"Train (s)": 0.0, "Infer Test (s)": round(tfm_sec, 1)}
+
+                tfm_vm = compute_forecast_metrics(
+                    val_pkg.y_raw, val_preds[tfm_name], val_pkg.is_observed, val_pkg.y_naive_raw, thresh
+                )
+                tfm_tm = compute_forecast_metrics(
+                    test_pkg.y_raw, test_preds[tfm_name], test_pkg.is_observed, test_pkg.y_naive_raw, thresh
+                )
+                self._tracking.log_model_run(
+                    run_name="06_TimesFM_v3.0_ZeroShot_ctx512",
+                    params={
+                        "model_id": self._cfg.models.timesfm.model_id,
+                        "context_len": self._cfg.models.timesfm.context_len,
+                    },
+                    val_metrics=tfm_vm,
+                    test_metrics=tfm_tm,
+                    train_seconds=0.0,
+                    infer_test_seconds=tfm_sec,
+                )
+
+            tr_all_mask = np.ones(len(y_train_raw), dtype=bool)
+            rows: list[dict[str, float | str]] = []
+            for name in test_preds:
+                vm = compute_forecast_metrics(
+                    val_pkg.y_raw, val_preds[name], val_pkg.is_observed, val_pkg.y_naive_raw, thresh
+                )
+                tm = compute_forecast_metrics(
+                    test_pkg.y_raw, test_preds[name], test_pkg.is_observed, test_pkg.y_naive_raw, thresh
+                )
+                if name in train_preds:
+                    trm = compute_forecast_metrics(
+                        y_train_raw, train_preds[name], tr_all_mask, unhealthy_threshold=thresh
+                    )
+                    tr_mae, tr_rmse = trm["MAE (µg/m3)"], trm["RMSE (µg/m3)"]
+                else:
+                    tr_mae, tr_rmse = float("nan"), float("nan")
+                rows.append(
+                    {
+                        "Model": name,
+                        "Train_MAE": tr_mae,
+                        "Train_RMSE": tr_rmse,
+                        "Val_MAE": vm["MAE (µg/m3)"],
+                        "Val_RMSE": vm["RMSE (µg/m3)"],
+                        **tm,
+                        "Train (s)": timings[name]["Train (s)"],
+                        "Infer Test (s)": timings[name]["Infer Test (s)"],
+                    }
+                )
+
+            leaderboard_df = pd.DataFrame(rows).set_index("Model").sort_values("MAE (µg/m3)", ascending=True)
+            self._artifact_repo.save_csv(leaderboard_df, self._cfg.paths.leaderboard_csv)
+
+            epa_df = evaluate_epa_air_quality_alerts(
+                test_pkg.y_raw, test_preds, test_pkg.is_observed, epa_cfg=self._cfg.epa
+            )
+            self._artifact_repo.save_csv(epa_df, self._cfg.paths.epa_metrics_csv)
+
+            export_cols: dict[str, np.ndarray] = {
+                "y_true_ugm3": test_pkg.y_raw,
+                "is_observed": test_pkg.is_observed,
+                **{f"pred_{k}": v for k, v in test_preds.items()},
+            }
+            if timesfm_test_df is not None and "q10" in timesfm_test_df.columns:
+                export_cols["timesfm_q10"] = timesfm_test_df["q10"].to_numpy()
+                export_cols["timesfm_q90"] = timesfm_test_df["q90"].to_numpy()
+            export_df = pd.DataFrame(export_cols, index=test_pkg.timestamps)
+            self._artifact_repo.save_parquet(export_df, self._cfg.paths.test_predictions_parquet)
+
+            best_sklearn = next(m for m in leaderboard_df.index if m in trained_pipelines)
+            self._artifact_repo.save_bundle(
+                {
+                    "best_sklearn_name": str(best_sklearn),
+                    "pipeline": trained_pipelines[str(best_sklearn)],
+                    "hourly_preprocessor": preprocessor,
+                    "target_scaler": target_scaler,
+                    "lookback_hours": lookback,
+                    "epa_unhealthy_threshold": thresh,
+                },
+                self._cfg.paths.best_model_bundle_joblib,
+            )
+            return leaderboard_df
+        finally:
+            self._tracking.stop()

@@ -1,0 +1,411 @@
+"""Pure feature engineering, causal imputation, and sliding-window transformations.
+
+All functions in this module are deterministic and completely free of disk or
+network side effects. They enforce strict temporal causality and the Serving
+Feature Boundary (no hour-t target values inside input feature matrices).
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
+
+from beijing_pm25.config import FeaturesConfig, SplitConfig
+
+
+@dataclass(frozen=True)
+class SupervisedWindowPackage:
+    """Immutable container holding supervised sliding-window arrays and metadata.
+
+    Attributes:
+        X_3d: 3D sequence tensor of shape ``(n_samples, lookback, n_features)``.
+        X_df: 2D tabular DataFrame of shape ``(n_samples, lookback * n_features)``.
+        y_raw: Target PM2.5 array in original ``µg/m³`` units.
+        y_scaled: Target PM2.5 array scaled to ``[0, 1]`` using Train min/max.
+        y_log_scaled: ``log1p(PM2.5)`` array scaled to ``[0, 1]`` using Train min/max.
+        y_naive_raw: Naive persistence baseline ``y_{t-1}`` in ``µg/m³``.
+        is_observed: Boolean mask indicating genuine sensor observations at target hour ``t``.
+        max_window_gap: Maximum consecutive missing-hour gap inside the lookback window.
+        timestamps: DatetimeIndex corresponding to each target hour ``t``.
+    """
+
+    X_3d: np.ndarray
+    X_df: pd.DataFrame
+    y_raw: np.ndarray
+    y_scaled: np.ndarray
+    y_log_scaled: np.ndarray
+    y_naive_raw: np.ndarray
+    is_observed: np.ndarray
+    max_window_gap: np.ndarray
+    timestamps: pd.DatetimeIndex
+
+
+@dataclass(frozen=True)
+class TimesFMRollingQueries:
+    """Immutable rolling-context query bundle for TimesFM v3.0 inference.
+
+    Attributes:
+        timestamps: Target forecast timestamps ``t``.
+        contexts: List of 1D historical target arrays spanning ``[t - context_len, t - 1]``.
+        past_only_covariates: Optional list of 2D weather arrays ``(C_po, context_len)``.
+        past_future_covariates: Optional list of 2D calendar arrays ``(C_pf, context_len + horizon)``.
+    """
+
+    timestamps: pd.DatetimeIndex
+    contexts: list[np.ndarray]
+    past_only_covariates: list[np.ndarray] | None
+    past_future_covariates: list[np.ndarray] | None
+
+
+def clean_raw_sensor_frame(
+    raw_df: pd.DataFrame,
+    features_cfg: FeaturesConfig | None = None,
+    active_start_dt: str = "2010-01-02 00:00:00",
+) -> pd.DataFrame:
+    """Cleans raw Beijing PM2.5 DataFrame, sets hourly DatetimeIndex, and flags genuine observations.
+
+    Args:
+        raw_df: Raw DataFrame loaded from the PRSA CSV dataset.
+        features_cfg: Optional feature schema configuration.
+        active_start_dt: Inclusive start timestamp dropping the 100%-missing first day.
+
+    Returns:
+        Cleaned hourly DataFrame containing ``is_observed`` and ``gap_length`` audit columns.
+
+    Raises:
+        ValueError: If the hourly timestamp sequence contains gaps or duplicates.
+    """
+    cfg = features_cfg or FeaturesConfig()
+    frame = raw_df.copy()
+    frame["datetime"] = pd.to_datetime(frame[cfg.raw_time_cols])
+    frame = frame.set_index("datetime").sort_index()
+    cols_to_drop = [c for c in (cfg.drop_id_cols + cfg.raw_time_cols) if c in frame.columns]
+    frame = frame.drop(columns=cols_to_drop)
+
+    expected_idx = pd.date_range(frame.index.min(), frame.index.max(), freq="h")
+    if len(frame) != len(expected_idx) or not (frame.index == expected_idx).all():
+        raise ValueError("Hourly DatetimeIndex contains missing or duplicate timestamps.")
+
+    frame = frame.loc[active_start_dt:].copy()
+
+    # Physical correction: dew point cannot exceed air temperature
+    frame["DEWP"] = np.minimum(frame["DEWP"], frame["TEMP"])
+
+    # Unphysical ambient zero PM2.5 readings in Beijing are treated as missing sensor values
+    frame.loc[frame[cfg.target_col] == 0, cfg.target_col] = np.nan
+
+    frame["is_observed"] = frame[cfg.target_col].notna()
+    is_na = frame[cfg.target_col].isna()
+    gap_group = (~is_na).cumsum()
+    frame["gap_length"] = is_na.groupby(gap_group).transform("sum")
+    return frame
+
+
+def engineer_deterministic_features(frame: pd.DataFrame) -> pd.DataFrame:
+    """Engineers 9 row-deterministic meteorological and cyclical temporal features.
+
+    Args:
+        frame: Cleaned hourly DataFrame indexed by ``DatetimeIndex``.
+
+    Returns:
+        DataFrame enriched with ``wind_speed``, ``Iws_log``, ``temp_dewp_spread``,
+        ``is_snow``, ``is_rain``, ``hour_sin``, ``hour_cos``, ``month_sin``, and ``month_cos``.
+    """
+    feat = frame.copy()
+    dt_index = pd.DatetimeIndex(feat.index)
+
+    same_dir = feat["cbwd"] == feat["cbwd"].shift(1)
+    feat["wind_speed"] = np.where(same_dir, feat["Iws"] - feat["Iws"].shift(1), feat["Iws"])
+    feat["wind_speed"] = feat["wind_speed"].clip(lower=0.0)
+    feat["Iws_log"] = np.log1p(feat["Iws"])
+
+    feat["temp_dewp_spread"] = feat["TEMP"] - feat["DEWP"]
+    feat["is_snow"] = (feat["Is"] > 0).astype(float)
+    feat["is_rain"] = (feat["Ir"] > 0).astype(float)
+
+    hour = dt_index.hour.to_numpy(dtype=np.float64)
+    month = dt_index.month.to_numpy(dtype=np.float64)
+    feat["hour_sin"] = np.sin(2.0 * np.pi * hour / 24.0)
+    feat["hour_cos"] = np.cos(2.0 * np.pi * hour / 24.0)
+    feat["month_sin"] = np.sin(2.0 * np.pi * (month - 1.0) / 12.0)
+    feat["month_cos"] = np.cos(2.0 * np.pi * (month - 1.0) / 12.0)
+    return feat
+
+
+def split_chronologically(
+    frame: pd.DataFrame,
+    split_cfg: SplitConfig | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Splits the hourly DataFrame chronologically into Train, Validation, and Test sets.
+
+    Args:
+        frame: Feature-engineered hourly DataFrame.
+        split_cfg: Optional chronological boundary configuration.
+
+    Returns:
+        Tuple of ``(train_df, val_df, test_df)`` without shuffling.
+    """
+    cfg = split_cfg or SplitConfig()
+    tr = frame.loc[: cfg.train_end_dt].copy()
+    va = frame.loc[cfg.val_start_dt : cfg.val_end_dt].copy()
+    te = frame.loc[cfg.test_start_dt : cfg.test_end_dt].copy()
+    return tr, va, te
+
+
+def impute_pm25_causally(
+    tr_df: pd.DataFrame,
+    va_df: pd.DataFrame,
+    te_df: pd.DataFrame,
+    target_col: str = "pm2.5",
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Imputes missing PM2.5 values without future data leakage.
+
+    Uses linear interpolation strictly inside the Train split, and causal forward-fill
+    (``ffill``) in Validation and Test splits so future observations never leak backward.
+
+    Args:
+        tr_df: Raw training DataFrame.
+        va_df: Raw validation DataFrame.
+        te_df: Raw test DataFrame.
+        target_col: Name of the target PM2.5 column.
+
+    Returns:
+        Tuple of imputed ``(train_df, val_df, test_df)``.
+    """
+    tr, va, te = tr_df.copy(), va_df.copy(), te_df.copy()
+    tr[target_col] = tr[target_col].interpolate(method="linear").ffill().bfill()
+
+    if len(va) > 0:
+        if pd.isna(va[target_col].iloc[0]):
+            va.iloc[0, va.columns.get_loc(target_col)] = tr[target_col].iloc[-1]
+        va[target_col] = va[target_col].ffill()
+
+    if len(te) > 0:
+        prev_last = va[target_col].iloc[-1] if len(va) > 0 else tr[target_col].iloc[-1]
+        if pd.isna(te[target_col].iloc[0]):
+            te.iloc[0, te.columns.get_loc(target_col)] = prev_last
+        te[target_col] = te[target_col].ffill()
+
+    return tr, va, te
+
+
+def build_hourly_preprocessor(features_cfg: FeaturesConfig | None = None) -> ColumnTransformer:
+    """Constructs a leakage-free scikit-learn ColumnTransformer producing 19 hourly features.
+
+    Args:
+        features_cfg: Optional feature schema configuration.
+
+    Returns:
+        Configured ``ColumnTransformer`` configured to output pandas DataFrames.
+    """
+    cfg = features_cfg or FeaturesConfig()
+    numeric_pipe = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", MinMaxScaler(feature_range=(0, 1))),
+        ]
+    )
+    categorical_pipe = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            (
+                "ohe",
+                OneHotEncoder(
+                    categories=[cfg.cbwd_categories],
+                    sparse_output=False,
+                    handle_unknown="ignore",
+                ),
+            ),
+        ]
+    )
+    transformer = ColumnTransformer(
+        transformers=[
+            ("num", numeric_pipe, cfg.numeric_base_cols),
+            ("cat", categorical_pipe, cfg.categorical_base_cols),
+        ],
+        verbose_feature_names_out=False,
+    )
+    transformer.set_output(transform="pandas")
+    return transformer
+
+
+def make_tabular_feature_names(hourly_cols: list[str], lookback: int) -> list[str]:
+    """Generates explicit lag column names (e.g. ``pm2.5_lag24h`` .. ``cbwd_cv_lag01h``).
+
+    Args:
+        hourly_cols: Ordered list of hourly feature names.
+        lookback: Number of historical hours included in each window.
+
+    Returns:
+        Flattened list of ``lookback * len(hourly_cols)`` lag column names.
+    """
+    return [f"{col}_lag{step:02d}h" for step in range(lookback, 0, -1) for col in hourly_cols]
+
+
+def build_supervised_windows(
+    scaled_frame: pd.DataFrame,
+    y_scaled_arr: np.ndarray,
+    y_log_arr: np.ndarray,
+    meta_frame: pd.DataFrame,
+    lookback: int = 24,
+    target_col: str = "pm2.5",
+    prev_scaled_frame: pd.DataFrame | None = None,
+    prev_meta_frame: pd.DataFrame | None = None,
+) -> SupervisedWindowPackage:
+    """Builds 2D and 3D sliding-window matrices strictly respecting the Serving Feature Boundary.
+
+    Args:
+        scaled_frame: Scaled hourly feature DataFrame for the current split.
+        y_scaled_arr: 1D scaled target array for the current split.
+        y_log_arr: 1D scaled ``log1p`` target array for the current split.
+        meta_frame: Unscaled imputed DataFrame containing ``pm2.5``, ``is_observed``, and ``gap_length``.
+        lookback: Lookback window size in hours.
+        target_col: Target column name verified not to appear directly in ``X_df``.
+        prev_scaled_frame: Optional preceding split's scaled features to preserve boundary continuity.
+        prev_meta_frame: Optional preceding split's metadata frame for boundary continuity.
+
+    Returns:
+        Populated ``SupervisedWindowPackage`` instance.
+
+    Raises:
+        AssertionError: If the Serving Feature Boundary is violated.
+    """
+    scaled_vals = scaled_frame.to_numpy(dtype=np.float32)
+    raw_pm25 = meta_frame[target_col].to_numpy(dtype=np.float32)
+    obs_flags = meta_frame["is_observed"].to_numpy(dtype=bool)
+    gap_lens = meta_frame["gap_length"].to_numpy(dtype=np.int32)
+
+    if prev_scaled_frame is not None and prev_meta_frame is not None:
+        ext_x = np.vstack([prev_scaled_frame.to_numpy(dtype=np.float32)[-lookback:], scaled_vals])
+        ext_pm25 = np.concatenate([prev_meta_frame[target_col].to_numpy(dtype=np.float32)[-lookback:], raw_pm25])
+        ext_gap = np.concatenate([np.zeros(lookback, dtype=np.int32), gap_lens])
+        y_sc, y_lg, y_rw, obs = y_scaled_arr, y_log_arr, raw_pm25, obs_flags
+        timestamps = pd.DatetimeIndex(meta_frame.index)
+    else:
+        ext_x, ext_pm25, ext_gap = scaled_vals, raw_pm25, gap_lens
+        y_sc = y_scaled_arr[lookback:]
+        y_lg = y_log_arr[lookback:]
+        y_rw = raw_pm25[lookback:]
+        obs = obs_flags[lookback:]
+        timestamps = pd.DatetimeIndex(meta_frame.index[lookback:])
+
+    n_samples = len(y_rw)
+    n_features = ext_x.shape[1]
+    x_3d = np.empty((n_samples, lookback, n_features), dtype=np.float32)
+    y_naive = np.empty(n_samples, dtype=np.float32)
+    max_gap = np.empty(n_samples, dtype=np.int32)
+
+    for i in range(n_samples):
+        x_3d[i] = ext_x[i : i + lookback]
+        y_naive[i] = ext_pm25[i + lookback - 1]
+        max_gap[i] = ext_gap[i : i + lookback].max()
+
+    col_names = make_tabular_feature_names(scaled_frame.columns.tolist(), lookback)
+    x_df = pd.DataFrame(x_3d.reshape(n_samples, -1), index=timestamps, columns=col_names)
+
+    if target_col in x_df.columns:
+        raise ValueError(f"Serving Feature Boundary violated: raw '{target_col}' present in X_df!")
+
+    return SupervisedWindowPackage(
+        X_3d=x_3d,
+        X_df=x_df,
+        y_raw=y_rw.astype(np.float32),
+        y_scaled=y_sc.astype(np.float32),
+        y_log_scaled=y_lg.astype(np.float32),
+        y_naive_raw=y_naive,
+        is_observed=obs,
+        max_window_gap=max_gap,
+        timestamps=timestamps,
+    )
+
+
+def build_timesfm_causal_panel(
+    causal_df: pd.DataFrame,
+    cbwd_categories: list[str] | None = None,
+) -> pd.DataFrame:
+    """Builds a continuous original-scale causal panel with one-hot wind directions for TimesFM v3.0.
+
+    Args:
+        causal_df: Concatenated ``[train_imp_df, val_imp_df, test_imp_df]`` frame.
+        cbwd_categories: Expected wind direction categories.
+
+    Returns:
+        Panel DataFrame ready for rolling context extraction.
+    """
+    cats = cbwd_categories or ["NE", "NW", "SE", "cv"]
+    panel = causal_df.copy()
+    cbwd_ohe = pd.get_dummies(panel["cbwd"], prefix="cbwd", dtype=np.float32)
+    for cat in cats:
+        col = f"cbwd_{cat}"
+        if col not in cbwd_ohe.columns:
+            cbwd_ohe[col] = np.float32(0.0)
+    ordered_ohe = cbwd_ohe[[f"cbwd_{c}" for c in cats]]
+    return pd.concat([panel, ordered_ohe], axis=1)
+
+
+def prepare_timesfm_rolling_queries(
+    panel: pd.DataFrame,
+    split_start_dt: str,
+    split_end_dt: str,
+    context_len: int = 512,
+    horizon: int = 1,
+    include_covariates: bool = False,
+    features_cfg: FeaturesConfig | None = None,
+) -> TimesFMRollingQueries:
+    """Creates causal rolling-context windows of length ``context_len`` for TimesFM v3.0.
+
+    Args:
+        panel: Continuous causal panel produced by ``build_timesfm_causal_panel``.
+        split_start_dt: Start timestamp of the evaluation split.
+        split_end_dt: End timestamp of the evaluation split.
+        context_len: Historical context window length ending strictly at ``t - 1``.
+        horizon: Forecast horizon length (default ``1`` hour).
+        include_covariates: Whether to populate past-only weather and past-future calendar covariates.
+        features_cfg: Optional feature schema configuration.
+
+    Returns:
+        Immutable ``TimesFMRollingQueries`` bundle.
+
+    Raises:
+        ValueError: If ``split_start_dt`` has fewer than ``context_len`` preceding hours.
+    """
+    cfg = features_cfg or FeaturesConfig()
+    mask = (panel.index >= split_start_dt) & (panel.index <= split_end_dt)
+    target_indices = np.flatnonzero(mask)
+    if len(target_indices) == 0:
+        raise ValueError(f"No timestamps found between {split_start_dt} and {split_end_dt}.")
+    if int(target_indices[0]) < context_len:
+        raise ValueError(f"First target index ({target_indices[0]}) is smaller than context_len ({context_len}).")
+
+    pm25_series = panel[cfg.target_col].to_numpy(dtype=np.float32)
+    contexts: list[np.ndarray] = []
+    po_list: list[np.ndarray] | None = [] if include_covariates else None
+    pf_list: list[np.ndarray] | None = [] if include_covariates else None
+
+    po_matrix = panel[cfg.timesfm_past_only_cov_cols].to_numpy(dtype=np.float32).T if include_covariates else None
+    pf_matrix = panel[cfg.timesfm_past_future_cov_cols].to_numpy(dtype=np.float32).T if include_covariates else None
+
+    for idx in target_indices:
+        start = int(idx) - context_len
+        end = int(idx)
+        contexts.append(pm25_series[start:end])
+        if (
+            include_covariates
+            and po_list is not None
+            and pf_list is not None
+            and po_matrix is not None
+            and pf_matrix is not None
+        ):
+            po_list.append(po_matrix[:, start:end])
+            pf_list.append(pf_matrix[:, start : end + horizon])
+
+    return TimesFMRollingQueries(
+        timestamps=pd.DatetimeIndex(panel.index[target_indices]),
+        contexts=contexts,
+        past_only_covariates=po_list,
+        past_future_covariates=pf_list,
+    )

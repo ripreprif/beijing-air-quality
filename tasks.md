@@ -1,6 +1,6 @@
-# Daftar Tugas Proyek CRISP-DM × `mlops-prototyping`: Peramalan PM2.5 Beijing (`TASKS.md`)
+# Daftar Tugas Proyek CRISP-DM × MLOps: Peramalan PM2.5 Beijing (`TASKS.md`)
 
-Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan metodologi **CRISP-DM** dan standar rekayasa notebook **`mlops-prototyping`** untuk meramalkan konsentrasi **PM2.5 1 jam ke depan ($t$)** pada data **Test (2014)** menggunakan **Naive/Dummy Baseline**, **4 Pipeline `scikit-learn` (`Ridge`, `DecisionTree`, `RandomForest`, `HistGradientBoosting`)**, dan **Foundation Model `TimesFM v3.0` dari Google Research**.
+Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan metodologi **CRISP-DM**, standar rekayasa notebook **`mlops-prototyping`**, dan cetak biru pemaketan **`mlops-industrialization`** untuk meramalkan konsentrasi **PM2.5 1 jam ke depan ($t$)** pada data **Test (2014)** menggunakan **Naive/Dummy Baseline**, **4 Pipeline `scikit-learn` (`Ridge`, `DecisionTree`, `RandomForest`, `HistGradientBoosting`)**, dan **Foundation Model `TimesFM v3.0` dari Google Research**.
 
 ---
 
@@ -79,7 +79,52 @@ Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan m
   - **`TimesFM v3.0 (Zero-Shot)`** meraih **Akurasi & F1 Alarm Bahaya `> 150 µg/m3` tertinggi** (`Acc = 96,44%`, `Recall = 91,25%`, `F1 = 91,14%`).
 - [x] **D.3 Analisis Diagnostik Kondisional & Visualisasi Standar `mlops-prototyping`**:
   - Membedah MAE per arah angin (`NE`, `NW`, `SE`, `cv`), polusi berbahaya `> 300 µg/m3`, dan perubahan cuaca/sapu bersih angin mendadak `|Δ| > 30 µg/m3` (di mana `RandomForest`, `Ridge`, `HistGradientBoosting`, dan `TimesFM v3.0` menekan error `6–7 µg/m3` lebih rendah daripada *Naive Baseline*).
-  - Menyimpan 3 grafik resolusi tinggi ke `artifacts/` (`fig1_leaderboard_mae_rmse.png`, `fig2_winter_haze_episode_2014.png`, `fig3_feature_importance_and_cm.png`).
+  - Menyimpan 4 grafik resolusi tinggi yang memisahkan visualisasi keakuratan dan visualisasi ramalan ke `artifacts/` (`fig1_leaderboard_mae_rmse.png`, `fig2_winter_haze_episode_2014.png`, `fig3_feature_importance_and_cm.png`, `fig4_best_forecast_closeness_2014.png`) beserta alat uji mandiri rentang tanggal `uji_rentang_hari_test()`.
 - [x] **D.4 Uji Statistik & Penyimpanan Artefak Produksi**:
   - Uji *Wilcoxon Signed-Rank* mengonfirmasi peningkatan `HistGradientBoosting` atas *Naive Baseline* sangat signifikan (`p = 1,07e-28`) dan selisih tipisnya atas `TimesFM v3.0` juga signifikan secara statistik (`p = 3,25e-03`).
   - Menyimpan bundel model operasional `artifacts/best_sklearn_early_warning_bundle.joblib`, tabel prediksi `artifacts/test_2014_all_predictions.parquet`, dan fungsi siap pakai `predict_beijing_pm25_early_warning()`.
+
+---
+
+### Tahap E: Industrialisasi Paket Python (`mlops-industrialization` — Cetak Biru Mesin Inti di `src/`, Tanpa Web UI) *(Selesai)*
+
+> **Tujuan Tahap E**: Mempromosikan logika eksperimen yang sudah matang dan bertag `export` dari `beijingpm25new.ipynb` menjadi paket Python standar produksi di dalam `src/beijing_pm25/` dengan pemisahan tiga lapisan (`domain/`, `io/`, `application/`), konfigurasi tervalidasi (`OmegaConf` + `Pydantic`), dan CLI resmi (`uv run beijing-pm25`), **tanpa mengubah isi `beijingpm25new.ipynb` dan belum membangun antarmuka Web (Streamlit)**.
+
+- [x] **E.1 Persiapan Dependensi & Struktur `src/` Layout**:
+  - Menambahkan `omegaconf`, `joblib`, dan `pyarrow` ke `[project.dependencies]` pada `pyproject.toml` lalu menyinkronkan `uv.lock` via `uv sync --all-groups --extra timesfm` *(belum memasang `streamlit` atau pustaka tampilan web)*.
+  - Menyiapkan pohon direktori paket `src/beijing_pm25/` yang terdiri atas `domain/`, `io/`, `application/`, `config.py`, dan `scripts.py`, serta direktori konfigurasi `configs/config.yaml`.
+  - Memastikan `src/beijing_pm25/__init__.py` bersih dari efek samping saat di-*import* (*no side effects on import*: diverifikasi dengan `test_smoke.py`).
+
+- [x] **E.2 Manajemen Konfigurasi Terpisah & Tervalidasi (`OmegaConf` + `Pydantic`)**:
+  - Membuat file `configs/config.yaml` agar tidak ada *path*, batas tanggal, atau hiperparameter yang di-*hardcode* di dalam kode paket (*Config != Code*).
+  - Membuat skema validasi ketat menggunakan `pydantic.BaseModel` (`ConfigDict(extra="forbid", frozen=True)`) di `src/beijing_pm25/config.py` (`PathsConfig`, `SplitConfig`, `EpaConfig`, `FeaturesConfig`, `ModelsConfig`, `MLflowConfig`, dan `AppConfig`).
+  - Mengimplementasikan `load_config()` dengan `OmegaConf` yang membaca `configs/config.yaml`, menggabungkan *override* argumen CLI (`--set`), lalu memvalidasinya lewat `AppConfig.model_validate(...)` (diuji penuh di `tests/test_config.py`).
+
+- [x] **E.3 Pembangunan Lapisan `Domain` (*Pure Business Logic* — Bebas I/O)**:
+  - Menulis kode murni deterministik dengan *Google-style docstrings* dan *type hints* modern (`list[str]`, `X | Y`) tanpa operasi baca/tulis file sedikit pun:
+    - `src/beijing_pm25/domain/features.py`: Pembersihan anomali sensor, rekayasa 9 fitur deterministik, pembagian kronologis, imputasi kausal, `ColumnTransformer` (`19` fitur/jam), pembentukan *sliding window* `456` kolom lag (`SupervisedWindowPackage`) sesuai *Serving Feature Boundary*, serta pembentuk *rolling queries* `512` jam `TimesFM v3.0` (`TimesFMRollingQueries`).
+    - `src/beijing_pm25/domain/models.py`: Konstruktor `sklearn.pipeline.Pipeline` untuk kelima model terawasi serta pemetaan 6 Kategori Kualitas Udara EPA dan alarm peringatan dini (`> 150 µg/m³`).
+    - `src/beijing_pm25/domain/metrics.py`: Perhitungan metrik evaluasi pada observasi sensor asli serta fungsi diagnosis otomatis karakter polusi (`RangeDiagnosis`).
+
+- [x] **E.4 Pembangunan Lapisan `I/O` (*External Side-Effects* — Berbasis Kelas OOP)**:
+  - Mengisolasi seluruh interaksi file disk dan database MLflow ke dalam kelas-kelas layanan terkelola:
+    - `src/beijing_pm25/io/repositories.py`: Kelas `DatasetRepository` dan `ArtifactRepository` (CSV, Parquet, dan Joblib).
+    - `src/beijing_pm25/io/tracking.py`: Kelas `MLflowTrackingService` berbasis SQLite (`sqlite:///mlflow.db`) dengan metode siklus hidup eksplisit `start()`, `log_model_run(...)`, dan `stop()`.
+
+- [x] **E.5 Pembangunan Lapisan `Application` (*Orchestration* — Penghubung `Domain` + `I/O`)**:
+  - Merakit alur kerja tingkat tinggi yang siap dicolok ke antarmuka apa pun (CLI, Web, API):
+    - `src/beijing_pm25/application/training_pipeline.py`: Kelas `TrainingOrchestrator`.
+    - `src/beijing_pm25/application/inference_service.py`: Kelas `EarlyWarningInferenceService` (`load_leaderboard()`, `inspect_test_date_range()`, `predict_from_24h_features()`, dan `predict_at_test_timestamp()`).
+
+- [x] **E.6 Pembuatan Application Entrypoint (`[project.scripts]` CLI)**:
+  - Mengimplementasikan `src/beijing_pm25/scripts.py` dan mendaftarkan `beijing-pm25 = "beijing_pm25.scripts:main"` di `pyproject.toml`, mendukung sub-perintah `train`, `leaderboard`, `inspect --start ... --end ...`, dan `predict --timestamp ...` beserta `--set key=value`.
+
+- [x] **E.7 Pengujian Unit (`pytest`), Pembaruan Kontrak Dokumen, & Gerbang Kualitas (`Quality Gate`)**:
+  - Menambahkan **15 pengujian otomatis (`15 passed`)** di `tests/` (`test_smoke.py`, `test_config.py`, `test_domain_features.py`, `test_domain_metrics.py`, `test_io_and_services.py`, `test_cli.py`).
+  - Memperbarui `AGENTS.md` dan `README.md` untuk mendokumentasikan batas tanggung jawab lapisan `domain/io/application` serta daftar perintah CLI `beijing-pm25`.
+  - Meluluskan seluruh gerbang kualitas (`uv run ruff format --check src tests`, `uv run ruff check src tests`, `uv run ty check src`, `uv run pytest`, dan `uv build`) dengan `beijingpm25new.ipynb` tetap utuh 100%.
+
+---
+
+### Tahap F *(Ditunda — Dikerjakan Setelah Tahap E Selesai)*: Antarmuka Deployment Web
+- [ ] **F.1 *(Menunggu Instruksi Setelah Tahap E)***: Membangun aplikasi antarmuka pengguna (mis. dashboard web **Streamlit** atau endpoint **FastAPI**) yang cukup mengimpor layanan `EarlyWarningInferenceService` dari cetak biru `src/beijing_pm25/application/` tanpa menulis ulang logika fitur maupun model.

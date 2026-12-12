@@ -1,0 +1,114 @@
+# Externalized Configuration for Beijing PM2.5 Forecasting (mlops-industrialization)
+random_state: 42
+
+paths:
+  data_csv: "PRSA_data_2010.1.1-2014.12.31.csv"
+  cache_dir: ".cache"
+  artifacts_dir: "artifacts"
+  leaderboard_csv: "artifacts/final_leaderboard_2014.csv"
+  epa_metrics_csv: "artifacts/epa_early_warning_metrics_2014.csv"
+  test_predictions_parquet: "artifacts/test_2014_all_predictions.parquet"
+  best_model_bundle_joblib: "artifacts/best_sklearn_early_warning_bundle.joblib"
+  timesfm_val_cache: "artifacts/timesfm3_univariate_ctx512_val2013.parquet"
+  timesfm_test_cache: "artifacts/timesfm3_univariate_ctx512_test2014.parquet"
+
+splits:
+  active_start_dt: "2010-01-02 00:00:00"
+  train_end_dt: "2012-12-31 23:00:00"
+  val_start_dt: "2013-01-01 00:00:00"
+  val_end_dt: "2013-12-31 23:00:00"
+  test_start_dt: "2014-01-01 00:00:00"
+  test_end_dt: "2014-12-31 23:00:00"
+  lookback_hours: 24
+  horizon_hours: 1
+  max_allowed_train_gap: 24
+  ts_cv_splits: 5
+
+epa:
+  unhealthy_threshold: 150.0
+  hazardous_threshold: 300.0
+  regime_low_max: 100.0
+  regime_high_max: 250.0
+  bins: [-1.0e9, 9.0, 35.4, 55.4, 125.4, 225.4, 1.0e9]
+  labels:
+    - "1. Baik"
+    - "2. Sedang"
+    - "3. Tidak Sehat (Sensitif)"
+    - "4. Tidak Sehat"
+    - "5. Sangat Tidak Sehat"
+    - "6. Berbahaya"
+
+features:
+  target_col: "pm2.5"
+  raw_time_cols: ["year", "month", "day", "hour"]
+  drop_id_cols: ["No"]
+  cbwd_categories: ["NE", "NW", "SE", "cv"]
+  numeric_base_cols:
+    - "pm2.5"
+    - "DEWP"
+    - "TEMP"
+    - "PRES"
+    - "temp_dewp_spread"
+    - "wind_speed"
+    - "Iws_log"
+    - "Is"
+    - "Ir"
+    - "is_snow"
+    - "is_rain"
+    - "hour_sin"
+    - "hour_cos"
+    - "month_sin"
+    - "month_cos"
+  categorical_base_cols: ["cbwd"]
+  timesfm_past_only_cov_cols:
+    - "DEWP"
+    - "TEMP"
+    - "PRES"
+    - "temp_dewp_spread"
+    - "wind_speed"
+    - "Iws_log"
+    - "is_snow"
+    - "is_rain"
+    - "cbwd_NE"
+    - "cbwd_NW"
+    - "cbwd_SE"
+    - "cbwd_cv"
+  timesfm_past_future_cov_cols:
+    - "hour_sin"
+    - "hour_cos"
+    - "month_sin"
+    - "month_cos"
+
+models:
+  ridge:
+    alpha: 0.1
+  decision_tree:
+    max_depth: 6
+    min_samples_leaf: 50
+  random_forest:
+    n_estimators: 200
+    max_depth: 20
+    min_samples_leaf: 5
+    max_features: 0.5
+    n_jobs: -1
+  hist_gradient_boosting:
+    loss: "absolute_error"
+    learning_rate: 0.05
+    max_iter: 600
+    max_leaf_nodes: 31
+    min_samples_leaf: 20
+    l2_regularization: 5.0
+    early_stopping: true
+  timesfm:
+    model_id: "google/timesfm-3.0-pytorch"
+    context_len: 512
+    batch_size: 128
+    use_gpu: false
+    local_files_only: true
+
+mlflow:
+  enabled: true
+  tracking_uri: "sqlite:///mlflow.db"
+  registry_uri: "sqlite:///mlflow.db"
+  experiment_name: "beijing-pm25-forecasting"
+  autolog: false

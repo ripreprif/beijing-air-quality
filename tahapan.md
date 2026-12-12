@@ -139,3 +139,19 @@ Ketika angka ramalan diterjemahkan menjadi **6 Kategori Kualitas Udara EPA** (Ba
 7. **Rekomendasi Operasional (Deployment)**:
    - Seluruh grafik laporan (`fig1`..`fig4`), tabel prediksi lengkap (`test_2014_all_predictions.parquet`), papan peringkat (`final_leaderboard_2014.csv`), dan bundel model siap pakai (`best_sklearn_early_warning_bundle.joblib`) telah tersimpan otomatis di folder `artifacts/`.
    - Pada uji simulasi malam kabut asap berbahaya (`25 Februari 2014 00:00`, nilai sensor asli **`371,0 µg/m³`**), fungsi operasional `predict_beijing_pm25_early_warning()` meramal **`373,27 µg/m³` (meleset hanya `2,27 µg/m³`!)** dan otomatis menyalakan status **`6. Berbahaya (issue_public_warning = True)`**.
+
+
+---
+
+## 6. Tahap Industrialisasi Cetak Biru (`mlops-industrialization` — Mesin Inti di `src/beijing_pm25/`)
+
+Tanpa menyentuh atau mengubah isi `beijingpm25new.ipynb` (dan belum membangun tampilan Web), seluruh resep matang dari notebook telah diekstrak menjadi **paket Python standar industri** di dalam `src/beijing_pm25/`:
+
+1. **Pemisahan Pengaturan dari Kode (`configs/config.yaml` + `src/beijing_pm25/config.py`)**:
+   - Semua *path*, batas tanggal *split*, ambang bahaya EPA (`150` & `300 µg/m³`), dan hiperparameter terbaik model disimpan di `configs/config.yaml`, dibaca menggunakan **`OmegaConf`**, dan divalidasi tipe datanya secara ketat menggunakan **`Pydantic`**.
+2. **Arsitektur 3 Kamar Anti-Tabrakan**:
+   - **`domain/` (Otak Matematika Murni — Bebas Baca/Tulis File)**: Berisi rumus pembersihan sensor, 19 fitur, jendela `456` kolom lag (`features.py`), konstruksi `Pipeline` & 6 kategori EPA (`models.py`), serta kalkulator MAE/RMSE & diagnosis otomatis karakter polusi (`metrics.py`).
+   - **`io/` (Pintu Keluar-Masuk File & Database)**: Mengurus pembacaan CSV, penyimpanan Parquet/Joblib (`repositories.py`), dan layanan pelacak SQLite `MLflowTrackingService` (`tracking.py`).
+   - **`application/` (Mesin Layanan Siap Colok)**: Berisi `TrainingOrchestrator` (`training_pipeline.py`) dan **`EarlyWarningInferenceService`** (`inference_service.py`)—mesin siap pakai yang kelak tinggal dipanggil oleh aplikasi Web (Streamlit), API (FastAPI), maupun jadwal otomatis tanpa menulis ulang rumus ML.
+3. **Alat Perintah Terminal Resmi (`uv run beijing-pm25`) & 15 Pengujian Otomatis (`pytest`)**:
+   - Tersedia CLI langsung di terminal (`leaderboard`, `inspect --start ... --end ...`, `predict --timestamp ...`, dan `train`), serta telah lulus **15 unit tests (`15 passed`)**, pemeriksaan tipe statis `ty`, linter `ruff`, dan pemaketan `uv build`.
