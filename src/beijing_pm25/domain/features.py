@@ -347,6 +347,57 @@ def build_timesfm_causal_panel(
     return pd.concat([panel, ordered_ohe], axis=1)
 
 
+def build_full_cleaned_dataset(
+    raw_df: pd.DataFrame,
+    features_cfg: FeaturesConfig | None = None,
+    split_cfg: SplitConfig | None = None,
+) -> pd.DataFrame:
+    """Builds the complete 43,800-hour leakage-free cleaned dataset ready for CSV export.
+
+    Applies sensor anomaly corrections, deterministic feature engineering, chronological
+    splitting, causal imputation (linear inside Train, forward-fill inside Validation/Test),
+    and one-hot wind-direction encoding, returning all 19 model features plus ``split``,
+    ``is_observed``, and ``gap_length`` with zero missing values.
+
+    Args:
+        raw_df: Raw DataFrame loaded from the PRSA CSV dataset.
+        features_cfg: Optional feature schema configuration.
+        split_cfg: Optional chronological split configuration.
+
+    Returns:
+        Cleaned DataFrame indexed by ``datetime`` with 22 columns and 0 ``NaN`` values.
+    """
+    f_cfg = features_cfg or FeaturesConfig()
+    s_cfg = split_cfg or SplitConfig()
+
+    cleaned = clean_raw_sensor_frame(raw_df, features_cfg=f_cfg, active_start_dt=s_cfg.active_start_dt)
+    engineered = engineer_deterministic_features(cleaned)
+    tr_raw, va_raw, te_raw = split_chronologically(engineered, split_cfg=s_cfg)
+    tr_imp, va_imp, te_imp = impute_pm25_causally(tr_raw, va_raw, te_raw, target_col=f_cfg.target_col)
+
+    tr_imp["split"] = "train"
+    va_imp["split"] = "validation"
+    te_imp["split"] = "test"
+
+    panel = build_timesfm_causal_panel(
+        pd.concat([tr_imp, va_imp, te_imp], axis=0),
+        cbwd_categories=f_cfg.cbwd_categories,
+    )
+
+    ohe_cols = [f"cbwd_{c}" for c in f_cfg.cbwd_categories]
+    ordered_cols = [*f_cfg.numeric_base_cols, *ohe_cols, "split", "is_observed", "gap_length"]
+    export_df = panel[ordered_cols].copy()
+
+    # Round derived floating-point columns cleanly without losing precision
+    for col in ["pm2.5", "DEWP", "TEMP", "PRES", "temp_dewp_spread", "wind_speed"]:
+        export_df[col] = export_df[col].round(2)
+    for col in ["Iws_log", "hour_sin", "hour_cos", "month_sin", "month_cos"]:
+        export_df[col] = export_df[col].round(6)
+
+    export_df.index.name = "datetime"
+    return export_df
+
+
 def prepare_timesfm_rolling_queries(
     panel: pd.DataFrame,
     split_start_dt: str,

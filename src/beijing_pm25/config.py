@@ -19,6 +19,7 @@ class PathsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     data_csv: Path = Path("PRSA_data_2010.1.1-2014.12.31.csv")
+    cleaned_data_csv: Path = Path("beijing_pm25_cleaned.csv")
     cache_dir: Path = Path(".cache")
     artifacts_dir: Path = Path("artifacts")
     leaderboard_csv: Path = Path("artifacts/final_leaderboard_2014.csv")

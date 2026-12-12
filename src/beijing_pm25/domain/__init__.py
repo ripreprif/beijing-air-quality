@@ -3,6 +3,7 @@
 from beijing_pm25.domain.features import (
     SupervisedWindowPackage,
     TimesFMRollingQueries,
+    build_full_cleaned_dataset,
     build_hourly_preprocessor,
     build_supervised_windows,
     build_timesfm_causal_panel,
@@ -32,6 +33,7 @@ __all__ = [
     "SupervisedWindowPackage",
     "TimesFMRollingQueries",
     "build_candidate_pipelines",
+    "build_full_cleaned_dataset",
     "build_hourly_preprocessor",
     "build_supervised_windows",
     "build_timesfm_causal_panel",

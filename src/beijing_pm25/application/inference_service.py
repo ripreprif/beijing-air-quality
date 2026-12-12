@@ -11,6 +11,7 @@ import pandas as pd
 
 from beijing_pm25.config import AppConfig
 from beijing_pm25.domain.features import (
+    build_full_cleaned_dataset,
     build_supervised_windows,
     clean_raw_sensor_frame,
     engineer_deterministic_features,
@@ -90,6 +91,25 @@ class EarlyWarningInferenceService:
             DataFrame indexed by ``Model``.
         """
         return self._artifact_repo.load_csv(self._cfg.paths.leaderboard_csv, index_col=0)
+
+    def export_cleaned_dataset_csv(self, output_path: str | None = None) -> tuple[pd.DataFrame, str]:
+        """Generates and saves the full 43,800-row leakage-free cleaned dataset CSV.
+
+        Args:
+            output_path: Optional override path for the exported CSV.
+
+        Returns:
+            Tuple of ``(cleaned_dataframe, saved_csv_path_str)``.
+        """
+        raw_df = self._dataset_repo.load_raw_csv()
+        cleaned_df = build_full_cleaned_dataset(
+            raw_df,
+            features_cfg=self._cfg.features,
+            split_cfg=self._cfg.splits,
+        )
+        target = output_path or str(self._cfg.paths.cleaned_data_csv)
+        saved_path = self._artifact_repo.save_csv(cleaned_df, target, index=True)
+        return cleaned_df, str(saved_path)
 
     def inspect_test_date_range(
         self,

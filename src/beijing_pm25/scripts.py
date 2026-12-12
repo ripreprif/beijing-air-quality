@@ -55,6 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Target timestamp in 2014 (default: '2014-02-25 00:00:00').",
     )
 
+    export_p = subparsers.add_parser("export-clean", help="Export full leakage-free cleaned dataset to CSV.")
+    export_p.add_argument(
+        "--output",
+        default=None,
+        help="Optional output CSV path (defaults to paths.cleaned_data_csv in config.yaml).",
+    )
+
     return parser
 
 
@@ -106,6 +113,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"- Aktual Sensor Asli    : {pred.actual_pm25_ugm3:.2f} µg/m3")
         print(f"- Kategori EPA          : {pred.epa_category}")
         print(f"- Terbitkan Alarm Umum? : {'YA (BAHAYA > 150)' if pred.issue_public_warning else 'TIDAK (AMAN)'}")
+        return 0
+
+    if args.command == "export-clean":
+        cleaned_df, saved_path = service.export_cleaned_dataset_csv(output_path=args.output)
+        print("=== DATASET BERSIH BERHASIL DIEKSPOR KE CSV ===")
+        print(f"- Lokasi File     : {saved_path}")
+        print(f"- Dimensi Data    : {cleaned_df.shape[0]:,} baris x {cleaned_df.shape[1]} kolom (+ index datetime)")
+        print(f"- Rentang Waktu   : {cleaned_df.index.min()} s.d. {cleaned_df.index.max()}")
+        print(f"- Total Nilai NaN : {int(cleaned_df.isna().sum().sum())}")
+        print(f"- Sebaran Split   : {cleaned_df['split'].value_counts().to_dict()}")
         return 0
 
     return 1

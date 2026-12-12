@@ -3,6 +3,7 @@ random_state: 42
 
 paths:
   data_csv: "PRSA_data_2010.1.1-2014.12.31.csv"
+  cleaned_data_csv: "beijing_pm25_cleaned.csv"
   cache_dir: ".cache"
   artifacts_dir: "artifacts"
   leaderboard_csv: "artifacts/final_leaderboard_2014.csv"
