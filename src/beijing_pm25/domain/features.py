@@ -460,3 +460,40 @@ def prepare_timesfm_rolling_queries(
         past_only_covariates=po_list,
         past_future_covariates=pf_list,
     )
+
+
+def build_blind_calendar_features(timestamps: pd.DatetimeIndex) -> pd.DataFrame:
+    """Constructs pure calendar/cyclical features requiring zero future or Test sensor data.
+
+    Uses only deterministic timestamp encodings (diurnal, weekly, monthly, and 1st/2nd annual
+    harmonics) so blind models trained strictly on Train (2010–2012) can forecast any future
+    date and hour without reading a single Test sensor observation.
+
+    Args:
+        timestamps: Target ``DatetimeIndex`` to encode.
+
+    Returns:
+        DataFrame with 10 deterministic float32 cyclical calendar features indexed by ``timestamps``.
+    """
+    idx = pd.DatetimeIndex(timestamps)
+    hour = idx.hour.to_numpy(dtype=np.float64)
+    day_of_year = idx.day_of_year.to_numpy(dtype=np.float64)
+    day_of_week = idx.day_of_week.to_numpy(dtype=np.float64)
+    month = idx.month.to_numpy(dtype=np.float64)
+
+    return pd.DataFrame(
+        {
+            "hour_sin": np.sin(2.0 * np.pi * hour / 24.0),
+            "hour_cos": np.cos(2.0 * np.pi * hour / 24.0),
+            "doy_sin1": np.sin(2.0 * np.pi * day_of_year / 365.25),
+            "doy_cos1": np.cos(2.0 * np.pi * day_of_year / 365.25),
+            "doy_sin2": np.sin(4.0 * np.pi * day_of_year / 365.25),
+            "doy_cos2": np.cos(4.0 * np.pi * day_of_year / 365.25),
+            "dow_sin": np.sin(2.0 * np.pi * day_of_week / 7.0),
+            "dow_cos": np.cos(2.0 * np.pi * day_of_week / 7.0),
+            "month_sin": np.sin(2.0 * np.pi * (month - 1.0) / 12.0),
+            "month_cos": np.cos(2.0 * np.pi * (month - 1.0) / 12.0),
+        },
+        index=idx,
+        dtype=np.float32,
+    )

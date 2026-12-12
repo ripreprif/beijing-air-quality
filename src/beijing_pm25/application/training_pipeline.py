@@ -364,6 +364,25 @@ class TrainingOrchestrator:
                 },
                 self._cfg.paths.best_model_bundle_joblib,
             )
+
+            # Persist individual model artifacts to enable per-model lazy loading in web/API serving
+            models_dir = self._cfg.paths.models_dir
+            self._artifact_repo.save_bundle(
+                {
+                    "hourly_preprocessor": preprocessor,
+                    "target_scaler": target_scaler,
+                    "lookback_hours": lookback,
+                    "epa_unhealthy_threshold": thresh,
+                },
+                models_dir / "preprocessor.joblib",
+            )
+            for sk_name, sk_pipe in trained_pipelines.items():
+                if sk_name == "DummyMean":
+                    continue
+                self._artifact_repo.save_bundle(
+                    {"model_name": sk_name, "pipeline": sk_pipe},
+                    models_dir / f"{sk_name}.joblib",
+                )
             return leaderboard_df
         finally:
             self._tracking.stop()

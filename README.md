@@ -41,3 +41,21 @@ uv run ty check src
 uv run pytest
 uv build
 ```
+
+## Aplikasi Web Streamlit (Deployment)
+
+Aplikasi 4 halaman (`Beranda`, `Penjelasan Data & EDA`, `Tentang Model & Evaluasi`, `Uji Coba Ramal`) berada di `src/beijing_pm25/web/` dengan entrypoint `streamlit_app.py`.
+
+```powershell
+# 1. Pasang dependensi web (streamlit + plotly)
+uv sync --all-groups --extra timesfm --extra web
+
+# 2. (Sekali saja) hasilkan artefak per-model untuk lazy loading di artifacts/models/
+uv run beijing-pm25 train
+
+# 3. Jalankan aplikasi, lalu buka http://localhost:8501
+uv run streamlit run streamlit_app.py
+```
+
+- **Lazy loading**: setiap model dimuat ke RAM (`@st.cache_resource`) hanya saat dipilih di menu *Uji Coba Ramal*; status RAM tampil di sidebar.
+- **TimesFM v3.0**: skenario historis memakai cache Parquet (0 MB RAM); bobot PyTorch 1,32 GB hanya dimuat jika dicentang pada simulasi *What-If*.

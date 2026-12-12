@@ -22,6 +22,7 @@ class PathsConfig(BaseModel):
     cleaned_data_csv: Path = Path("beijing_pm25_cleaned.csv")
     cache_dir: Path = Path(".cache")
     artifacts_dir: Path = Path("artifacts")
+    models_dir: Path = Path("artifacts/models")
     leaderboard_csv: Path = Path("artifacts/final_leaderboard_2014.csv")
     epa_metrics_csv: Path = Path("artifacts/epa_early_warning_metrics_2014.csv")
     test_predictions_parquet: Path = Path("artifacts/test_2014_all_predictions.parquet")

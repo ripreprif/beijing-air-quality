@@ -1,0 +1,229 @@
+"""End-to-end headless UI & lazy-loading tests for the Streamlit deployment app."""
+
+import re
+from pathlib import Path
+
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+from beijing_pm25.web.state import (
+    ALL_SIX_MODELS,
+    build_playground_window_and_features,
+    get_app_config,
+    predict_models_on_playground,
+)
+from beijing_pm25.web.ui import get_epa_badge_info
+
+
+def test_epa_badge_tiers_cover_all_six_statuses() -> None:
+    assert get_epa_badge_info(5.0).short_label == "Baik"
+    assert get_epa_badge_info(22.0).short_label == "Sedang"
+    assert get_epa_badge_info(45.0).short_label == "Tidak Sehat bagi Kelompok Sensitif"
+    assert get_epa_badge_info(90.0).short_label == "Tidak Sehat"
+    assert get_epa_badge_info(180.0).short_label == "Sangat Tidak Sehat"
+    assert "Berbahaya" in get_epa_badge_info(350.0).short_label
+
+
+def test_lazy_load_individual_model_artifacts_exist() -> None:
+    cfg = get_app_config()
+    assert (cfg.paths.models_dir / "preprocessor.joblib").exists()
+    for name in ("HistGradientBoosting", "RandomForest", "Ridge", "DecisionTree"):
+        assert (cfg.paths.models_dir / f"{name}.joblib").exists()
+
+
+def test_playground_prediction_all_six_models_and_what_if() -> None:
+    ts = pd.Timestamp("2014-02-25 00:00:00")
+    hist_df, x_row_df, _ = build_playground_window_and_features(ts)
+    assert x_row_df.shape == (1, 456)
+
+    preds, pi = predict_models_on_playground(
+        selected_models=ALL_SIX_MODELS,
+        target_ts=ts,
+        history_df=hist_df,
+        x_row_df=x_row_df,
+        is_modified_what_if=False,
+    )
+    assert set(preds.keys()) == set(ALL_SIX_MODELS)
+    assert all(val >= 0.0 for val in preds.values())
+    assert pi is not None and pi[0] <= pi[1]
+
+    # Verify What-If override path alters predictions without crashing
+    hist_mod, x_mod, _ = build_playground_window_and_features(
+        ts,
+        weather_overrides={"pm25_lag1": 35.0, "wind_speed": 12.0, "cbwd": "NW"},
+    )
+    preds_mod, _ = predict_models_on_playground(
+        selected_models=["HistGradientBoosting", "Naive Persistence", "TimesFM v3.0 (Zero-Shot)"],
+        target_ts=ts,
+        history_df=hist_mod,
+        x_row_df=x_mod,
+        is_modified_what_if=True,
+        use_live_timesfm_on_what_if=False,
+    )
+    assert preds_mod["Naive Persistence"] == 35.0
+    assert preds_mod["HistGradientBoosting"] < preds["HistGradientBoosting"]
+
+
+def test_streamlit_home_and_navigation_renders_cleanly() -> None:
+    app_path = str(Path(__file__).resolve().parents[1] / "streamlit_app.py")
+    at = AppTest.from_file(app_path, default_timeout=30)
+    at.run()
+    assert not at.exception
+    assert len(at.metric) >= 4
+    # On initial Home load, zero models should be eagerly loaded into RAM
+    assert at.session_state["loaded_models"] == set()
+
+
+def test_streamlit_all_other_pages_and_playground_submit() -> None:
+    page_scripts = {
+        "data": (
+            "from beijing_pm25.web.pages.data_overview import render_data_overview_page\nrender_data_overview_page()"
+        ),
+        "bench": (
+            "from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page\n"
+            "render_models_benchmark_page()"
+        ),
+    }
+    for script in page_scripts.values():
+        at_page = AppTest.from_string(script, default_timeout=30)
+        at_page.run()
+        assert not at_page.exception
+
+    at_pg = AppTest.from_string(
+        "from beijing_pm25.web.pages.playground import render_playground_page\nrender_playground_page()",
+        default_timeout=60,
+    )
+    at_pg.run()
+    assert not at_pg.exception
+
+    # Before clicking "Jalankan Prediksi", no prediction result is computed yet
+    assert "playground_last_result" not in at_pg.session_state
+
+    # Click the form submit button "Jalankan Prediksi"
+    at_pg.button[0].click().run()
+    assert not at_pg.exception
+    res = at_pg.session_state["playground_last_result"]
+    assert "HistGradientBoosting" in res["preds_map"]
+    # Verify only the selected models (not all 6) were lazy-loaded!
+    loaded = at_pg.session_state["loaded_models"]
+    assert "HistGradientBoosting" in loaded
+    assert "Ridge" not in loaded
+
+
+def test_web_package_contains_no_emoticons() -> None:
+    """Ensures zero emoji or emoticon characters remain anywhere in the Streamlit web layer."""
+    emoji_pattern = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\ufe0f\u20e3]")
+    web_root = Path(__file__).resolve().parents[1] / "src" / "beijing_pm25" / "web"
+    offenders: list[str] = []
+    for py_file in sorted(web_root.rglob("*.py")):
+        text = py_file.read_text(encoding="utf-8")
+        found = emoji_pattern.findall(text)
+        if found:
+            offenders.append(f"{py_file.name}: {found}")
+    assert not offenders, f"Found unexpected emoticons/emojis: {offenders}"
+
+
+def test_eda_timeseries_includes_non_empty_validation_split() -> None:
+    """Ensures Train, Validation (2013), and Test (2014) traces all render with data."""
+    from beijing_pm25.web.charts import plot_eda_timeseries
+    from beijing_pm25.web.state import get_cleaned_dataset_df
+
+    df = get_cleaned_dataset_df()
+    fig = plot_eda_timeseries(df, resolution="Harian (Rata-rata)")
+    traces = {t.name: len(t.x) for t in fig.data}
+    assert traces.get("Train (2010–2012)", 0) > 1000
+    assert traces.get("Validation (2013)", 0) > 300
+    assert traces.get("Test (2014)", 0) > 300
+
+
+def test_playground_whatif_recipes_and_diff_tracking() -> None:
+    """Verifies 1-click What-If weather recipes and human-readable parameter diffs."""
+    from beijing_pm25.web.pages.playground import (
+        MODE_WHATIF,
+        _apply_whatif_recipe,
+        _compute_changed_parameters,
+    )
+
+    base = {
+        "pm25_lag1": 382.0,
+        "TEMP": 1.0,
+        "DEWP": 0.0,
+        "PRES": 1020.0,
+        "wind_speed": 1.8,
+        "cbwd": "cv",
+        "Ir": 0,
+        "Is": 0,
+    }
+    gale = _apply_whatif_recipe(base, "nw_gale")
+    assert gale["cbwd"] == "NW"
+    assert gale["wind_speed"] == 15.0
+    diffs = _compute_changed_parameters(base, gale)
+    diff_labels = [d[0] for d in diffs]
+    assert "Kecepatan Angin" in diff_labels
+    assert "Arah Angin" in diff_labels
+
+    # Headless AppTest switch into What-If mode + submit with recipe
+    at_whatif = AppTest.from_string(
+        "from beijing_pm25.web.pages.playground import render_playground_page\nrender_playground_page()",
+        default_timeout=60,
+    )
+    at_whatif.run()
+    assert not at_whatif.exception
+    at_whatif.session_state["playground_mode_selector"] = MODE_WHATIF
+    at_whatif.run()
+    assert not at_whatif.exception
+    # Switch 1-click recipe pill to "Angin Kencang Barat Laut" then submit
+    at_whatif.session_state["pg_recipe_2014022500"] = "Angin Kencang Barat Laut"
+    at_whatif.run()
+    assert not at_whatif.exception
+    at_whatif.button[0].click().run()
+    assert not at_whatif.exception
+    res = at_whatif.session_state["playground_last_result"]
+    assert res["is_modified"] is True
+    assert len(res["changed_params"]) >= 2
+
+
+def test_playground_pure_blind_train_only_mode_with_date_and_hour() -> None:
+    """Verifies Pure Blind Train-only inference (zero Test input to models) and date/hour selection."""
+    from datetime import date
+
+    from beijing_pm25.domain.features import build_blind_calendar_features
+    from beijing_pm25.web.pages.playground import MODE_BLIND_TRAIN
+    from beijing_pm25.web.state import BLIND_TRAIN_MODELS, predict_blind_train_only_for_day
+
+    idx = pd.date_range("2014-07-19 00:00:00", periods=24, freq="h")
+    cal_df = build_blind_calendar_features(idx)
+    assert cal_df.shape == (24, 10)
+    assert not cal_df.isna().any().any()
+
+    ts = pd.Timestamp("2014-07-19 16:00:00")
+    preds, day_df, meta = predict_blind_train_only_for_day(BLIND_TRAIN_MODELS, ts)
+    assert set(preds.keys()) == set(BLIND_TRAIN_MODELS)
+    assert all(val >= 0.0 for val in preds.values())
+    assert len(day_df) == 24
+    # Strictly Train (2010–2012) observations only (< 26,280 total hours in Train)
+    assert 20_000 < meta["train_obs_count"] <= 26_280
+
+    at_blind = AppTest.from_string(
+        "from beijing_pm25.web.pages.playground import render_playground_page\nrender_playground_page()",
+        default_timeout=60,
+    )
+    at_blind.run()
+    assert not at_blind.exception
+    at_blind.session_state["playground_mode_selector"] = MODE_BLIND_TRAIN
+    at_blind.run()
+    assert not at_blind.exception
+
+    # Pick custom date & hour in 2014 and run blind forecast
+    at_blind.session_state["pg_blind_date_custom_default"] = date(2014, 10, 12)
+    at_blind.session_state["pg_blind_hour_custom_default"] = "06:00:00"
+    at_blind.run()
+    assert not at_blind.exception
+
+    at_blind.button[0].click().run()
+    assert not at_blind.exception
+    res = at_blind.session_state["playground_last_result"]
+    assert res["is_blind"] is True
+    assert res["target_ts"] == pd.Timestamp("2014-10-12 06:00:00")
+    assert "HistGradientBoosting (Train Only)" in res["preds_map"]
+    assert len(res["day_df"]) == 24

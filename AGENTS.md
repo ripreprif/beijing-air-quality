@@ -9,6 +9,7 @@ Repositori ini adalah proyek **CRISP-DM × MLOps** untuk memprediksi konsentrasi
 - `src/beijing_pm25/io/` (**Impure Layer — OOP Side-Effects**): `DatasetRepository` & `ArtifactRepository` (`repositories.py`) untuk baca/tulis CSV, Parquet, Joblib, serta `MLflowTrackingService` (`tracking.py`) berbasis SQLite `sqlite:///mlflow.db` dengan siklus eksplisit `start()`/`stop()`.
 - `src/beijing_pm25/application/` (**Orchestration Layer**): `TrainingOrchestrator` (`training_pipeline.py`) dan `EarlyWarningInferenceService` (`inference_service.py`) yang menghubungkan `domain` + `io` sebagai mesin siap colok ke CLI, Web UI, atau REST API.
 - `src/beijing_pm25/scripts.py`: Entrypoint CLI resmi `beijing-pm25` (`train`, `leaderboard`, `inspect`, `predict`).
+- `src/beijing_pm25/web/` + `streamlit_app.py` (**Presentation Layer — Streamlit**): `state.py` (lazy loading `@st.cache_resource` per model dari `artifacts/models/*.joblib`), `charts.py` (seluruh grafik Plotly), `ui.py` (badge EPA & CSS), `pages/` (4 halaman), `app.py` (`run_app()` + `st.navigation`). `st.set_page_config` hanya boleh dipanggil di dalam `run_app()`. Jalankan: `uv run streamlit run streamlit_app.py` (butuh `--extra web`).
 
 ## Toolchain & Perintah Utama
 - **Runtime**: Python `>=3.12` (dipin ke `3.14` di `.python-version`, dikelola penuh oleh `uv` di `.venv/`).

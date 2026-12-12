@@ -6,6 +6,7 @@ paths:
   cleaned_data_csv: "beijing_pm25_cleaned.csv"
   cache_dir: ".cache"
   artifacts_dir: "artifacts"
+  models_dir: "artifacts/models"
   leaderboard_csv: "artifacts/final_leaderboard_2014.csv"
   epa_metrics_csv: "artifacts/epa_early_warning_metrics_2014.csv"
   test_predictions_parquet: "artifacts/test_2014_all_predictions.parquet"

@@ -126,5 +126,11 @@ Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan m
 
 ---
 
-### Tahap F *(Ditunda — Dikerjakan Setelah Tahap E Selesai)*: Antarmuka Deployment Web
-- [ ] **F.1 *(Menunggu Instruksi Setelah Tahap E)***: Membangun aplikasi antarmuka pengguna (mis. dashboard web **Streamlit** atau endpoint **FastAPI**) yang cukup mengimpor layanan `EarlyWarningInferenceService` dari cetak biru `src/beijing_pm25/application/` tanpa menulis ulang logika fitur maupun model.
+### Tahap F: Antarmuka Deployment Web Streamlit (`src/beijing_pm25/web/` + `streamlit_app.py`) *(Selesai)*
+
+- [x] **F.1 Dependensi & Tema**: Grup opsional `web = ["plotly", "streamlit"]` di `pyproject.toml` (`streamlit 1.68.0`, `plotly 7.2.0`) serta tema terang `.streamlit/config.toml`.
+- [x] **F.2 Artefak Per-Model untuk Lazy Loading**: `TrainingOrchestrator` kini mengekspor `artifacts/models/preprocessor.joblib`, `HistGradientBoosting.joblib`, `RandomForest.joblib`, `Ridge.joblib`, dan `DecisionTree.joblib` secara terpisah.
+- [x] **F.3 Manajemen State Hemat Memori (`web/state.py`)**: `@st.cache_resource` per model (hanya dimuat saat dipilih), `@st.cache_data` untuk dataset/leaderboard, dan perlindungan RAM `TimesFM v3.0` (cache Parquet 0 MB; bobot PyTorch 1,32 GB hanya dimuat bila pengguna mencentangnya pada simulasi *What-If*).
+- [x] **F.4 Grafik Plotly Interaktif (`web/charts.py`)**: Tren time-series, distribusi target, donat 6 kategori EPA, heatmap Spearman (khusus Train), bar MAE/RMSE dengan *highlight* terbaik, kurva Aktual vs Prediksi multi-model (+pita P10–P90), dan lintasan ramalan Playground.
+- [x] **F.5 Empat Halaman `st.navigation`**: `1. Beranda` (KPI & alur kerja), `2. Penjelasan Data & EDA`, `3. Tentang Model & Evaluasi` (tabel *highlight* otomatis + kurva per episode + diagnosis rezim), `4. Uji Coba Ramal` (skenario historis, simulasi *What-If*, `st.form` dengan tombol **Jalankan Prediksi**, badge EPA + saran kesehatan).
+- [x] **F.6 Pengujian & Quality Gate**: `tests/test_web_app.py` (uji headless `streamlit.testing.v1.AppTest`, termasuk klik tombol prediksi dan verifikasi *lazy loading*). Jalankan: `uv run streamlit run streamlit_app.py`.

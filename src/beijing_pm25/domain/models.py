@@ -120,3 +120,48 @@ def is_unhealthy_alert(pm25_ugm3: float, epa_cfg: EpaConfig | None = None) -> bo
     """
     cfg = epa_cfg or EpaConfig()
     return bool(float(pm25_ugm3) > cfg.unhealthy_threshold)
+
+
+def build_blind_train_only_pipeline(model_name: str, random_state: int = 42) -> Pipeline:
+    """Builds an unfitted scikit-learn Pipeline for pure Train-only blind forecasting.
+
+    Designed for deterministic calendar-only features (no lag sensor readings from Test).
+
+    Args:
+        model_name: Base architecture name (``HistGradientBoosting``, ``RandomForest``,
+            ``Ridge``, or ``DecisionTree``).
+        random_state: Deterministic random seed.
+
+    Returns:
+        Unfitted ``sklearn.pipeline.Pipeline`` ready to fit strictly on Train (2010–2012).
+
+    Raises:
+        ValueError: If ``model_name`` is not a supported blind tabular architecture.
+    """
+    estimators: dict[str, Any] = {
+        "Ridge": Ridge(alpha=1.0),
+        "DecisionTree": DecisionTreeRegressor(
+            max_depth=6,
+            min_samples_leaf=50,
+            random_state=random_state,
+        ),
+        "RandomForest": RandomForestRegressor(
+            n_estimators=100,
+            max_depth=12,
+            min_samples_leaf=20,
+            n_jobs=-1,
+            random_state=random_state,
+        ),
+        "HistGradientBoosting": HistGradientBoostingRegressor(
+            loss="absolute_error",
+            learning_rate=0.05,
+            max_iter=300,
+            max_leaf_nodes=31,
+            min_samples_leaf=30,
+            l2_regularization=2.0,
+            random_state=random_state,
+        ),
+    }
+    if model_name not in estimators:
+        raise ValueError(f"Model blind Train-only tidak dikenal: {model_name}")
+    return make_tabular_model_pipeline(estimators[model_name])

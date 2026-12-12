@@ -1,0 +1,24 @@
+[theme]
+base = "light"
+primaryColor = "#0f766e"
+backgroundColor = "#eef4fa"
+secondaryBackgroundColor = "#f4f8fc"
+textColor = "#0b1324"
+borderColor = "#cbd5e1"
+baseRadius = "0.875rem"
+buttonRadius = "999px"
+linkColor = "#0f766e"
+linkUnderline = false
+showWidgetBorder = true
+showSidebarBorder = true
+dataframeBorderColor = "#cbd5e1"
+dataframeHeaderBackgroundColor = "#eef5fb"
+dataframeHeaderTextColor = "#0b1324"
+font = "sans-serif"
+
+[server]
+headless = true
+runOnSave = false
+
+[browser]
+gatherUsageStats = false

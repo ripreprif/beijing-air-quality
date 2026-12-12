@@ -155,3 +155,21 @@ Tanpa menyentuh atau mengubah isi `beijingpm25new.ipynb` (dan belum membangun ta
    - **`application/` (Mesin Layanan Siap Colok)**: Berisi `TrainingOrchestrator` (`training_pipeline.py`) dan **`EarlyWarningInferenceService`** (`inference_service.py`)—mesin siap pakai yang kelak tinggal dipanggil oleh aplikasi Web (Streamlit), API (FastAPI), maupun jadwal otomatis tanpa menulis ulang rumus ML.
 3. **Alat Perintah Terminal Resmi (`uv run beijing-pm25`) & 15 Pengujian Otomatis (`pytest`)**:
    - Tersedia CLI langsung di terminal (`leaderboard`, `inspect --start ... --end ...`, `predict --timestamp ...`, dan `train`), serta telah lulus **15 unit tests (`15 passed`)**, pemeriksaan tipe statis `ty`, linter `ruff`, dan pemaketan `uv build`.
+
+---
+
+## 7. Tahap Deployment Aplikasi Web Interaktif (`Streamlit` + `Plotly` + Lazy Loading)
+
+Di atas fondasi `src/beijing_pm25/`, telah dibangun lapisan antarmuka web modern di `src/beijing_pm25/web/` dengan peluncur utama `streamlit_app.py`:
+
+1. **Optimasi Memori dengan Per-Model Lazy Loading (`@st.cache_resource`)**:
+   - Artefak ke-4 pipeline `scikit-learn` disimpan terpisah per file di `artifacts/models/*.joblib` beserta `preprocessor.joblib` ringan (~15 KB).
+   - Saat aplikasi dibuka pertama kali, **0 model** dimuat ke RAM. Model hanya dimuat ke RAM ketika dipilih dan tombol **🚀 Jalankan Prediksi** ditekan pada halaman *Uji Coba Ramal*, dilengkapi panel pemantau status RAM secara *real-time* di *sidebar*.
+   - Untuk `TimesFM v3.0` (`1,32 GB`), skenario historis tahun 2014 membaca *cache* Parquet secara instan (`0 MB` beban model di RAM), sedangkan bobot penuh PyTorch hanya dimuat jika pengguna secara eksplisit mencentang opsi inferensi *live* pada simulasi *What-If*.
+2. **Empat Halaman Utama (`st.navigation`) & Grafik 100% Interaktif (`Plotly`)**:
+   - **1. Beranda (`home.py`)**: Ringkasan eksekutif, kartu KPI (`6 Model`, juara MAE `HistGradientBoosting 11,315 µg/m³`, juara RMSE `RandomForest 20,797 µg/m³`, periode `2010–2014`), diagram alur sistem, indikator warna 6 tingkat US EPA, dan panduan menu.
+   - **2. Penjelasan Data & EDA (`data_overview.py`)**: Sumber data, kamus lengkap 19 fitur beserta satuan fisikanya, tabel fitur dihapus vs ditambahkan, penjelasan *chronological split* anti-*data leakage*, serta grafik Plotly interaktif (tren time-series, distribusi asli/logaritmik, donat kategori EPA, dan matriks korelasi Spearman khusus Train).
+   - **3. Tentang Model & Evaluasi (`models_benchmark.py`)**: Penjelasan cara kerja & karakteristik ke-6 model dalam `st.tabs`, tabel perbandingan metrik dengan *highlight* hijau otomatis pada skor terbaik, serta kurva interaktif **Data Aktual vs Hasil Prediksi** lintas episode cuaca lengkap dengan pita ketidakpastian `P10–P90` dan diagnosis rezim otomatis.
+   - **4. Uji Coba Ramal (`playground.py`)**: Pilihan preset skenario historis nyata maupun tanggal/jam bebas di tahun 2014, slider simulasi *What-If* parameter cuaca `t-1` di dalam `st.form` (tidak berjalan terus-menerus saat slider digeser), tombol **🚀 Jalankan Prediksi**, kartu hasil dengan *badge* warna status kualitas udara EPA & saran kesehatan, serta grafik proyeksi 24 jam Plotly.
+3. **Verifikasi Otomatis (`21 passed`)**:
+   - Diuji secara *headless* menggunakan `streamlit.testing.v1.AppTest` di `tests/test_web_app.py` (memverifikasi seluruh halaman, simulasi *What-If*, dan kepatuhan *lazy loading* RAM) serta lulus `ruff`, `ty`, `pytest`, dan `uv build`.
