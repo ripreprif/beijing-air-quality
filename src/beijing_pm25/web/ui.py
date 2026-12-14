@@ -202,10 +202,12 @@ def inject_custom_css() -> None:
             --lg-blur-soft: blur(14px) saturate(160%);
 
             /* Radii & typography */
-            --lg-radius-panel: 1.5rem;
-            --lg-radius-card: 1.25rem;
-            --lg-radius-control: 0.875rem;
+            --lg-radius-panel: 0.75rem;
+            --lg-radius-card: 0.75rem;
+            --lg-radius-control: 0.75rem;
             --lg-radius-pill: 999px;
+            --lg-card-bg: rgba(255, 255, 255, 0.72);
+            --lg-card-border: rgba(15, 23, 42, 0.08);
             --lg-font-sans: "SF Pro Display", "Segoe UI Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
             --lg-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
 
@@ -289,21 +291,18 @@ def inject_custom_css() -> None:
         .stMarkdown h1,
         .stMarkdown h2,
         .stMarkdown h3,
-        .lg-hero h1,
         .lg-page-header h1,
         .lg-section-head h2,
-        .lg-card h3,
+        .lg-section-head h3,
         .lg-step-card h3 {
             color: var(--lg-ink);
             letter-spacing: -0.02em;
             text-wrap: balance;
         }
 
-        .lg-lead,
-        .lg-card p,
         .lg-step-card p,
         .lg-section-sub,
-        .lg-callout-body {
+        .lg-nav-item p {
             text-wrap: pretty;
             overflow-wrap: break-word;
         }
@@ -370,25 +369,13 @@ def inject_custom_css() -> None:
         }
 
         .lg-sidebar-brand {
-            padding: 0.95rem 1rem 0.9rem;
-            margin-block-end: 0.85rem;
-            border-radius: var(--lg-radius-card);
-            background: linear-gradient(145deg var(--in-oklab), rgba(255, 255, 255, 0.82), rgba(240, 253, 250, 0.62));
-            border: 1px solid var(--lg-glass-border);
-            box-shadow: var(--lg-glass-specular), var(--lg-shadow-sm);
-            corner-shape: squircle;
-        }
-
-        .lg-sidebar-eyebrow {
-            font-size: 0.7rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            color: var(--lg-accent);
-            margin-block-end: 0.2rem;
+            padding: 0.25rem 0 0.75rem;
+            margin-block-end: 0.75rem;
+            border-block-end: 1px solid var(--lg-card-border);
         }
 
         .lg-sidebar-title {
-            font-size: 1.08rem;
+            font-size: 1.05rem;
             font-weight: 750;
             color: var(--lg-ink);
             line-height: 1.25;
@@ -398,19 +385,18 @@ def inject_custom_css() -> None:
         .lg-sidebar-sub {
             font-size: 0.78rem;
             color: var(--lg-ink-muted);
-            margin-block-start: 0.25rem;
+            margin-block-start: 0.2rem;
             line-height: 1.4;
         }
 
         .lg-ram-panel {
-            background: var(--lg-glass-bg);
-            border: 1px solid var(--lg-glass-border);
+            background: var(--lg-card-bg);
+            border: 1px solid var(--lg-card-border);
             border-radius: var(--lg-radius-card);
-            padding: 0.8rem 0.82rem;
-            box-shadow: var(--lg-glass-specular), var(--lg-shadow-sm);
+            padding: 0.875rem 1rem;
+            box-shadow: none;
             margin-block-start: 0.5rem;
             margin-block-end: 0.75rem;
-            corner-shape: squircle;
         }
 
         .lg-ram-header {
@@ -519,58 +505,21 @@ def inject_custom_css() -> None:
             border: 1.5px solid #64748b;
         }
 
-        .lg-sidebar-meta {
-            margin-block-start: 0.85rem;
-            padding: 0.7rem 0.85rem;
-            border-radius: var(--lg-radius-control);
-            background: var(--lg-glass-bg-subtle);
-            border: 1px solid rgba(255, 255, 255, 0.72);
-            font-size: 0.74rem;
-            color: var(--lg-ink-muted);
-            line-height: 1.5;
-        }
-
-        .lg-sidebar-meta strong {
-            color: var(--lg-ink-secondary);
-        }
-
-        /* Liquid Glass Metric Cards */
+        /* Standardized KPI Metric Cards */
         div[data-testid="stMetric"] {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
+            background: var(--lg-card-bg);
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid var(--lg-card-border);
             border-radius: var(--lg-radius-card);
-            padding: 0.95rem 1.05rem;
-            min-block-size: 6.85rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
-            transition: background-color 180ms ease-out, box-shadow 180ms ease-out;
-        }
-
-        @media (prefers-reduced-motion: no-preference) {
-            div[data-testid="stMetric"] {
-                transition:
-                    transform 200ms ease-out,
-                    background-color 180ms ease-out,
-                    box-shadow 180ms ease-out;
-            }
-            div[data-testid="stMetric"]:hover {
-                transform: translateY(-2px);
-                background: var(--lg-glass-bg-strong);
-                box-shadow:
-                    var(--lg-glass-specular),
-                    0 0 0 1px rgba(15, 118, 110, 0.16),
-                    var(--lg-shadow-lg);
-            }
+            padding: 0.875rem 1rem;
+            min-block-size: 6.25rem;
+            box-shadow: none;
         }
 
         div[data-testid="stMetricLabel"] p {
-            font-size: 0.78rem !important;
-            font-weight: 650 !important;
+            font-size: 0.8rem !important;
+            font-weight: 600 !important;
             color: var(--lg-ink-muted) !important;
             letter-spacing: 0.01em;
             white-space: normal !important;
@@ -580,8 +529,8 @@ def inject_custom_css() -> None:
         div[data-testid="stMetricValue"],
         div[data-testid="stMetricValue"] > div,
         div[data-testid="stMetricValue"] * {
-            font-size: clamp(0.96rem, 0.84rem + 0.32vw, 1.24rem) !important;
-            font-weight: 760 !important;
+            font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.5rem) !important;
+            font-weight: 700 !important;
             color: var(--lg-ink) !important;
             font-variant-numeric: tabular-nums;
             letter-spacing: -0.02em;
@@ -589,14 +538,14 @@ def inject_custom_css() -> None:
             overflow: visible !important;
             text-overflow: clip !important;
             overflow-wrap: break-word !important;
-            line-height: 1.24 !important;
+            line-height: 1.22 !important;
         }
 
         div[data-testid="stMetricDelta"],
         div[data-testid="stMetricDelta"] > div,
         div[data-testid="stMetricDelta"] * {
-            font-size: 0.74rem !important;
-            font-weight: 600 !important;
+            font-size: 0.75rem !important;
+            font-weight: 560 !important;
             font-variant-numeric: tabular-nums;
             white-space: normal !important;
             overflow: visible !important;
@@ -604,155 +553,39 @@ def inject_custom_css() -> None:
             line-height: 1.3 !important;
         }
 
-        /* Hero Panel (Home) */
-        .lg-hero {
-            position: relative;
-            isolation: isolate;
-            overflow: hidden;
-            background: linear-gradient(
-                135deg var(--in-oklab),
-                rgba(255, 255, 255, 0.78) 0%,
-                rgba(240, 250, 252, 0.66) 52%,
-                rgba(232, 245, 253, 0.62) 100%
-            );
-            backdrop-filter: blur(28px) saturate(195%);
-            -webkit-backdrop-filter: blur(28px) saturate(195%);
-            border: 1px solid rgba(255, 255, 255, 0.90);
-            border-radius: var(--lg-radius-panel);
-            padding: clamp(1.4rem, 1.1rem + 1.4vw, 2.35rem);
-            margin-block-end: 1.5rem;
-            box-shadow:
-                inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
-                inset 0 -1px 0 0 rgba(15, 118, 110, 0.12),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-lg);
-            corner-shape: squircle;
-        }
-
-        .lg-hero::before {
-            content: "";
-            position: absolute;
-            inset-block-start: -35%;
-            inset-inline-end: -8%;
-            inline-size: 24rem;
-            block-size: 24rem;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, rgba(15, 118, 110, 0.12) 45%, transparent 72%);
-            pointer-events: none;
-            z-index: -1;
-        }
-
-        .lg-hero::after {
-            content: "";
-            position: absolute;
-            inset-block-end: -45%;
-            inset-inline-start: 28%;
-            inline-size: 20rem;
-            block-size: 20rem;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(99, 102, 241, 0.12) 0%, transparent 70%);
-            pointer-events: none;
-            z-index: -1;
-        }
-
-        .lg-eyebrow {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            padding: 0.28rem 0.78rem;
-            border-radius: var(--lg-radius-pill);
-            background: rgba(15, 118, 110, 0.10);
-            border: 1px solid rgba(15, 118, 110, 0.22);
-            color: var(--lg-accent-deep);
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            margin-block-end: 0.85rem;
-        }
-
-        .lg-eyebrow-dot {
-            inline-size: 0.42rem;
-            block-size: 0.42rem;
-            border-radius: 50%;
-            background: var(--lg-accent);
-        }
-
-        .lg-hero h1 {
-            font-size: clamp(1.55rem, 1.15rem + 1.45vw, 2.3rem) !important;
-            font-weight: 780 !important;
-            line-height: 1.18 !important;
-            margin: 0 0 0.75rem 0 !important;
-            max-width: 28ch;
-        }
-
-        .lg-lead {
-            font-size: clamp(0.94rem, 0.9rem + 0.18vw, 1.03rem);
-            color: var(--lg-ink-secondary);
-            line-height: 1.62;
-            max-width: 72ch;
-            margin: 0;
-        }
-
-        .lg-tag-row {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-block-start: 1.15rem;
-        }
-
-        .lg-glass-chip {
-            display: inline-flex;
-            align-items: center;
-            padding: 0.3rem 0.75rem;
-            border-radius: var(--lg-radius-pill);
-            background: rgba(255, 255, 255, 0.74);
-            border: 1px solid rgba(255, 255, 255, 0.92);
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.06);
-            font-size: 0.78rem;
-            font-weight: 600;
-            color: var(--lg-ink-secondary);
-            font-variant-numeric: tabular-nums;
-        }
-
-        /* Subpage Header Strip */
+        /* Compact Flat Page Header (Home & Subpages) */
         .lg-page-header {
-            background: linear-gradient(
-                135deg var(--in-oklab),
-                rgba(255, 255, 255, 0.74) 0%,
-                rgba(241, 248, 253, 0.62) 100%
-            );
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-panel);
-            padding: clamp(1.15rem, 1rem + 0.8vw, 1.65rem) clamp(1.25rem, 1rem + 1vw, 1.9rem);
-            margin-block-end: 1.35rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
+            background: transparent;
+            border: none;
+            padding: 0 0 0.75rem 0;
+            margin-block-end: 1.15rem;
+            border-block-end: 1px solid var(--lg-card-border);
         }
 
         .lg-page-header h1 {
-            font-size: clamp(1.38rem, 1.1rem + 1vw, 1.92rem) !important;
+            font-size: clamp(1.5rem, 1.25rem + 0.8vw, 1.75rem) !important;
             font-weight: 760 !important;
-            line-height: 1.22 !important;
-            margin: 0 0 0.45rem 0 !important;
+            line-height: 1.2 !important;
+            margin: 0 0 0.3rem 0 !important;
         }
 
         .lg-page-header p {
-            color: var(--lg-ink-secondary);
-            font-size: 0.94rem;
-            line-height: 1.55;
-            max-width: 76ch;
+            color: var(--lg-ink-muted);
+            font-size: 0.92rem;
+            line-height: 1.48;
+            max-width: 70ch;
             margin: 0;
         }
 
         /* Section Header */
         .lg-section-head {
-            margin-block-start: 1.65rem;
-            margin-block-end: 0.9rem;
+            margin-block-start: 1.6rem;
+            margin-block-end: 0.85rem;
+        }
+
+        .lg-section-head.is-sub {
+            margin-block-start: 1.15rem;
+            margin-block-end: 0.65rem;
         }
 
         .lg-section-eyebrow {
@@ -764,10 +597,17 @@ def inject_custom_css() -> None:
         }
 
         .lg-section-head h2 {
-            font-size: clamp(1.12rem, 1.02rem + 0.45vw, 1.36rem) !important;
+            font-size: 1.25rem !important;
             font-weight: 730 !important;
             margin: 0 !important;
             line-height: 1.3 !important;
+        }
+
+        .lg-section-head h3 {
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+            margin: 0 !important;
+            line-height: 1.35 !important;
         }
 
         .lg-section-sub {
@@ -828,80 +668,58 @@ def inject_custom_css() -> None:
             }
         }
 
-        /* Liquid Glass Cards */
-        .lg-card,
+        /* Flat Numbered Step Columns */
         .lg-step-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1.2rem 1.3rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
+            background: transparent;
+            border: none;
+            border-block-start: 1px solid var(--lg-card-border);
+            padding: 0.75rem 0 0.25rem;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.35rem;
         }
 
         .lg-step-index {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            inline-size: 2rem;
-            block-size: 2rem;
-            border-radius: 0.7rem;
-            background: linear-gradient(135deg var(--in-oklab), rgba(15, 118, 110, 0.14), rgba(14, 165, 233, 0.14));
-            border: 1px solid rgba(15, 118, 110, 0.24);
-            color: var(--lg-accent-deep);
-            font-size: 0.78rem;
-            font-weight: 760;
+            color: var(--lg-ink-muted);
+            font-size: 0.8rem;
+            font-weight: 700;
             font-variant-numeric: tabular-nums;
-            margin-block-end: 0.15rem;
+            line-height: 1.2;
         }
 
-        .lg-step-card h3,
-        .lg-card h3 {
+        .lg-step-card h3 {
             font-size: 0.98rem !important;
             font-weight: 720 !important;
             margin: 0 !important;
             line-height: 1.35 !important;
         }
 
-        .lg-step-card p,
-        .lg-card p {
-            font-size: 0.87rem;
+        .lg-step-card p {
+            font-size: 0.88rem;
             color: var(--lg-ink-secondary);
             line-height: 1.56;
             margin: 0;
         }
 
-        .lg-card code,
         .lg-step-card code {
             font-family: var(--lg-font-mono);
             font-size: 0.82em;
             background: rgba(15, 23, 42, 0.06);
             padding: 0.08rem 0.34rem;
-            border-radius: 0.35rem;
+            border-radius: 0.25rem;
             color: var(--lg-ink);
         }
 
-        /* Chronological Split Visual Bar */
-        .lg-split-bar-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1rem 1.25rem;
-            margin-block-end: 1rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
+        /* Chronological Split Visual Bar (Borderless) */
+        .lg-split-bar {
+            padding: 0.25rem 0;
+            margin-block-end: 1.15rem;
+        }
+
+        .lg-split-title {
+            font-size: 0.85rem;
+            font-weight: 650;
+            color: var(--lg-ink);
         }
 
         .lg-split-track {
@@ -1007,21 +825,16 @@ def inject_custom_css() -> None:
             margin: 0;
         }
 
-        /* Liquid Glass EPA Prediction Result Card */
+        /* EPA Prediction Result Card (Outer Card Kept, Inner Boxes Flattened) */
         .lg-epa-result {
             position: relative;
-            background: linear-gradient(145deg var(--in-oklab), var(--epa-tint), rgba(255, 255, 255, 0.78));
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
+            background: linear-gradient(145deg var(--in-oklab), var(--epa-tint), rgba(255, 255, 255, 0.82));
             border: 1px solid var(--epa-border);
             border-inline-start: 4px solid var(--epa-accent);
             border-radius: var(--lg-radius-card);
-            padding: 1.2rem 1.35rem;
-            margin-block-end: 0.95rem;
-            box-shadow:
-                inset 0 1px 0 rgba(255, 255, 255, 0.92),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
+            padding: 1.1rem 1.25rem;
+            margin-block-end: 0.9rem;
+            box-shadow: none;
         }
 
         .lg-epa-result-top {
@@ -1043,12 +856,12 @@ def inject_custom_css() -> None:
             display: inline-flex;
             align-items: center;
             gap: 0.42rem;
-            padding: 0.28rem 0.75rem;
+            padding: 0.24rem 0.7rem;
             border-radius: var(--lg-radius-pill);
             background: rgba(255, 255, 255, 0.88);
             border: 1px solid var(--epa-border);
             color: var(--epa-ink);
-            font-weight: 720;
+            font-weight: 700;
             font-size: 0.78rem;
             font-variant-numeric: tabular-nums;
         }
@@ -1062,7 +875,7 @@ def inject_custom_css() -> None:
         }
 
         .lg-epa-value {
-            font-size: clamp(1.85rem, 1.55rem + 0.9vw, 2.35rem);
+            font-size: clamp(1.75rem, 1.5rem + 0.8vw, 2.2rem);
             font-weight: 800;
             color: var(--epa-ink);
             font-variant-numeric: tabular-nums;
@@ -1071,7 +884,7 @@ def inject_custom_css() -> None:
         }
 
         .lg-epa-unit {
-            font-size: 0.98rem;
+            font-size: 0.95rem;
             font-weight: 620;
             color: var(--lg-ink-secondary);
             margin-inline-start: 0.15rem;
@@ -1081,12 +894,12 @@ def inject_custom_css() -> None:
             display: inline-flex;
             align-items: center;
             gap: 0.3rem;
-            padding: 0.2rem 0.62rem;
+            padding: 0.18rem 0.6rem;
             border-radius: var(--lg-radius-pill);
             background: rgba(255, 255, 255, 0.78);
             border: 1px solid rgba(15, 23, 42, 0.10);
             font-size: 0.78rem;
-            font-weight: 620;
+            font-weight: 600;
             color: var(--lg-ink-secondary);
             font-variant-numeric: tabular-nums;
         }
@@ -1094,90 +907,65 @@ def inject_custom_css() -> None:
         .lg-epa-divider {
             border: none;
             border-block-start: 1px solid var(--epa-border);
-            opacity: 0.55;
-            margin-block: 0.85rem;
+            opacity: 0.45;
+            margin-block: 0.8rem;
         }
 
         .lg-epa-advisory-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-            gap: 0.75rem;
+            gap: 0.85rem;
         }
 
-        .lg-epa-advisory-box {
-            background: rgba(255, 255, 255, 0.64);
-            border: 1px solid rgba(255, 255, 255, 0.84);
-            border-radius: var(--lg-radius-control);
-            padding: 0.68rem 0.85rem;
+        .lg-epa-advisory-item {
+            background: transparent;
+            border: none;
+            padding: 0;
         }
 
         .lg-epa-advisory-label {
-            font-size: 0.72rem;
-            font-weight: 720;
-            letter-spacing: 0.04em;
+            font-size: 0.75rem;
+            font-weight: 700;
             color: var(--epa-ink);
-            margin-block-end: 0.25rem;
+            margin-block-end: 0.2rem;
         }
 
         .lg-epa-advisory-text {
-            font-size: 0.84rem;
+            font-size: 0.86rem;
             color: var(--lg-ink-secondary);
             line-height: 1.48;
             margin: 0;
         }
 
-        /* Model Specification Card (Page 3) */
-        .lg-spec-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1.2rem 1.35rem;
-            margin-block-start: 0.75rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
-        }
-
-        .lg-spec-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-block-end: 0.9rem;
-        }
-
+        /* Flattened Model Specification Columns (Page 3) */
         .lg-spec-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-            gap: 0.8rem;
+            gap: 1.1rem;
+            margin-block: 0.55rem 0.35rem;
         }
 
         .lg-spec-pane {
-            background: rgba(255, 255, 255, 0.62);
-            border: 1px solid rgba(255, 255, 255, 0.85);
-            border-radius: var(--lg-radius-control);
-            padding: 0.85rem 1rem;
+            background: transparent;
+            border: none;
+            padding: 0.15rem 0;
         }
 
         .lg-spec-pane.is-pro {
-            border-inline-start: 3px solid #059669;
-            background: linear-gradient(145deg var(--in-oklab), rgba(16, 185, 129, 0.07), rgba(255, 255, 255, 0.72));
+            border-inline-start: 2px solid #059669;
+            padding-inline-start: 0.75rem;
         }
 
         .lg-spec-pane.is-con {
-            border-inline-start: 3px solid #b45309;
-            background: linear-gradient(145deg var(--in-oklab), rgba(245, 158, 11, 0.08), rgba(255, 255, 255, 0.72));
+            border-inline-start: 2px solid #b45309;
+            padding-inline-start: 0.75rem;
         }
 
         .lg-spec-label {
-            font-size: 0.74rem;
-            font-weight: 740;
-            letter-spacing: 0.04em;
-            color: var(--lg-ink-muted);
-            margin-block-end: 0.35rem;
+            font-size: 0.78rem;
+            font-weight: 720;
+            color: var(--lg-ink);
+            margin-block-end: 0.3rem;
         }
 
         .lg-spec-pane.is-pro .lg-spec-label {
@@ -1189,160 +977,29 @@ def inject_custom_css() -> None:
         }
 
         .lg-spec-body {
-            font-size: 0.87rem;
+            font-size: 0.88rem;
             color: var(--lg-ink-secondary);
             line-height: 1.54;
             margin: 0;
         }
 
-        /* Telemetry & Context Bar */
-        .lg-telemetry-bar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 0.75rem 1.4rem;
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur-soft);
-            -webkit-backdrop-filter: var(--lg-blur-soft);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 0.8rem 1.15rem;
-            margin-block: 0.65rem 1rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
+        /* Flattened Navigation Item (Home) */
+        .lg-nav-item {
+            border-block-start: 1px solid var(--lg-card-border);
+            padding: 0.75rem 0 0.65rem;
         }
 
-        .lg-telemetry-item {
-            display: flex;
-            flex-direction: column;
-            gap: 0.1rem;
-        }
-
-        .lg-telemetry-label {
-            font-size: 0.7rem;
-            font-weight: 700;
-            letter-spacing: 0.05em;
-            color: var(--lg-ink-muted);
-        }
-
-        .lg-telemetry-value {
-            font-size: 0.86rem;
-            font-weight: 660;
-            color: var(--lg-ink);
-            font-variant-numeric: tabular-nums;
-        }
-
-        /* Subtle Callout Card */
-        .lg-callout {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur-soft);
-            -webkit-backdrop-filter: var(--lg-blur-soft);
-            border: 1px solid var(--lg-glass-border);
-            border-inline-start: 3.5px solid var(--lg-accent);
-            border-radius: var(--lg-radius-card);
-            padding: 0.95rem 1.15rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
-            height: 100%;
-        }
-
-        .lg-callout-label {
-            font-size: 0.73rem;
-            font-weight: 730;
-            letter-spacing: 0.05em;
-            color: var(--lg-accent-deep);
-            margin-block-end: 0.28rem;
-        }
-
-        .lg-callout-body {
-            font-size: 0.87rem;
-            color: var(--lg-ink-secondary);
-            line-height: 1.54;
-            margin: 0;
-        }
-
-        /* Empty State */
-        .lg-empty-state {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-panel);
-            padding: 2.25rem 1.5rem;
-            text-align: center;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            margin-block-start: 0.75rem;
-        }
-
-        .lg-empty-icon {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            inline-size: 3rem;
-            block-size: 3rem;
-            border-radius: 1rem;
-            background: linear-gradient(135deg var(--in-oklab), rgba(15, 118, 110, 0.14), rgba(14, 165, 233, 0.14));
-            border: 1px solid rgba(15, 118, 110, 0.24);
-            color: var(--lg-accent-deep);
-            margin-block-end: 0.85rem;
-        }
-
-        .lg-empty-state h3 {
-            font-size: 1.08rem !important;
-            font-weight: 730 !important;
-            margin: 0 0 0.45rem 0 !important;
-        }
-
-        .lg-empty-state p {
-            font-size: 0.9rem;
-            color: var(--lg-ink-secondary);
-            max-width: 56ch;
-            margin: 0 auto;
-            line-height: 1.55;
-        }
-
-        /* Navigation Guide Card */
-        .lg-nav-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1.15rem 1.25rem 0.95rem;
-            min-block-size: 9.25rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            margin-block-end: 0.55rem;
-            corner-shape: squircle;
-        }
-
-        .lg-nav-card-kicker {
-            font-size: 0.72rem;
-            font-weight: 730;
-            letter-spacing: 0.06em;
-            color: var(--lg-accent);
-            margin-block-end: 0.28rem;
-        }
-
-        .lg-nav-card h3 {
+        .lg-nav-item h3 {
             font-size: 1rem !important;
-            font-weight: 730 !important;
-            margin: 0 0 0.45rem 0 !important;
+            font-weight: 720 !important;
+            margin: 0 0 0.35rem 0 !important;
+            color: var(--lg-ink);
         }
 
-        .lg-nav-card p {
-            font-size: 0.86rem;
+        .lg-nav-item p {
+            font-size: 0.88rem;
             color: var(--lg-ink-secondary);
-            line-height: 1.52;
+            line-height: 1.5;
             margin: 0;
         }
 
@@ -1391,19 +1048,15 @@ def inject_custom_css() -> None:
             display: none !important;
         }
 
-        /* Streamlit Native Form as Glass Workbench */
+        /* Streamlit Native Form (Primary Control Group) */
         div[data-testid="stForm"] {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border) !important;
-            border-radius: var(--lg-radius-panel) !important;
-            padding: 1.4rem 1.5rem !important;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
+            background: var(--lg-card-bg);
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid var(--lg-card-border) !important;
+            border-radius: var(--lg-radius-card) !important;
+            padding: 1.25rem 1.35rem !important;
+            box-shadow: none;
         }
 
         .lg-form-group-title {
@@ -1413,61 +1066,47 @@ def inject_custom_css() -> None:
             color: var(--lg-accent-deep);
             padding-block-end: 0.4rem;
             margin-block: 0.85rem 0.55rem;
-            border-block-end: 1px solid rgba(15, 23, 42, 0.09);
+            border-block-end: 1px solid var(--lg-card-border);
         }
 
-        /* Streamlit Plotly Chart Glass Viewport */
+        /* Flattened Chart, DataFrame, Expander & Alert Hairlines */
         div[data-testid="stPlotlyChart"] {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
+            background: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid var(--lg-card-border);
             border-radius: var(--lg-radius-card);
-            padding: 0.55rem 0.65rem 0.3rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
+            padding: 0.4rem 0.5rem 0.2rem;
+            box-shadow: none;
             overflow: hidden;
         }
 
-        /* Streamlit DataFrame Glass Frame */
         div[data-testid="stDataFrame"] {
-            background: var(--lg-glass-bg-strong);
-            backdrop-filter: var(--lg-blur-soft);
-            -webkit-backdrop-filter: var(--lg-blur-soft);
-            border: 1px solid var(--lg-glass-border);
+            background: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid var(--lg-card-border);
             border-radius: var(--lg-radius-card);
-            padding: 0.3rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
+            padding: 0.25rem;
+            box-shadow: none;
             overflow: hidden;
         }
 
-        /* Streamlit Expander Glass Disclosure */
         div[data-testid="stExpander"] {
-            background: var(--lg-glass-bg) !important;
-            backdrop-filter: var(--lg-blur-soft);
-            -webkit-backdrop-filter: var(--lg-blur-soft);
-            border: 1px solid var(--lg-glass-border) !important;
+            background: transparent !important;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid var(--lg-card-border) !important;
             border-radius: var(--lg-radius-card) !important;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
+            box-shadow: none;
             overflow: hidden;
         }
 
-        /* Streamlit Alerts as Frosted Tinted Glass */
         div[data-testid="stAlert"] {
-            background: var(--lg-glass-bg-strong) !important;
-            backdrop-filter: var(--lg-blur-soft);
-            -webkit-backdrop-filter: var(--lg-blur-soft);
             border-radius: var(--lg-radius-card) !important;
-            border: 1px solid var(--lg-glass-border) !important;
-            box-shadow: var(--lg-glass-specular), var(--lg-shadow-sm);
+            box-shadow: none;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
         }
 
         /* Liquid Glass Buttons & Page Links */
@@ -1611,152 +1250,35 @@ def inject_custom_css() -> None:
             }
         }
 
-        .lg-mode-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1.05rem 1.2rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-sm);
-            corner-shape: squircle;
+        /* Flattened Scenario Briefing & Standardized Weather KPI Strip */
+        .lg-brief-section {
+            margin-block: 0.65rem 1.05rem;
+        }
+
+        .lg-brief-meta {
+            font-size: 0.82rem;
+            color: var(--lg-ink-muted);
+            font-variant-numeric: tabular-nums;
+            margin-block-end: 0.45rem;
+        }
+
+        .lg-brief-notes {
             display: flex;
             flex-direction: column;
-            gap: 0.35rem;
+            gap: 0.28rem;
+            margin-block-end: 0.85rem;
         }
 
-        .lg-mode-card.is-selected {
-            background: linear-gradient(
-                145deg var(--in-oklab),
-                rgba(15, 118, 110, 0.09) 0%,
-                rgba(255, 255, 255, 0.84) 65%,
-                rgba(14, 165, 233, 0.07) 100%
-            );
-            border-color: rgba(15, 118, 110, 0.38);
-            box-shadow:
-                inset 0 1px 0 rgba(255, 255, 255, 0.95),
-                0 0 0 1px rgba(15, 118, 110, 0.16),
-                var(--lg-shadow-md);
-        }
-
-        .lg-mode-card-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-
-        .lg-mode-kicker {
-            font-size: 0.72rem;
-            font-weight: 740;
-            letter-spacing: 0.06em;
-            color: var(--lg-accent-deep);
-        }
-
-        .lg-mode-badge {
-            font-size: 0.7rem;
-            font-weight: 700;
-            padding: 0.14rem 0.55rem;
-            border-radius: var(--lg-radius-pill);
-            background: rgba(15, 118, 110, 0.13);
-            border: 1px solid rgba(15, 118, 110, 0.28);
-            color: var(--lg-accent-deep);
-        }
-
-        .lg-mode-card h3 {
-            font-size: 0.98rem !important;
-            font-weight: 730 !important;
-            margin: 0 !important;
-            color: var(--lg-ink);
-        }
-
-        .lg-mode-card p {
-            font-size: 0.85rem;
+        .lg-brief-notes p {
+            font-size: 0.9rem;
             color: var(--lg-ink-secondary);
             line-height: 1.52;
             margin: 0;
-            text-wrap: pretty;
-        }
-
-        /* Scenario Briefing Card */
-        .lg-brief-card {
-            background: var(--lg-glass-bg);
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid var(--lg-glass-border);
-            border-radius: var(--lg-radius-card);
-            padding: 1.15rem 1.3rem;
-            margin-block: 0.65rem 1rem;
-            box-shadow:
-                var(--lg-glass-specular),
-                0 0 0 1px var(--lg-glass-outline),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
-        }
-
-        .lg-brief-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-block-end: 0.75rem;
-        }
-
-        .lg-brief-timeline {
-            font-size: 0.82rem;
-            font-weight: 660;
-            color: var(--lg-ink);
-            font-variant-numeric: tabular-nums;
-            background: rgba(255, 255, 255, 0.76);
-            border: 1px solid rgba(15, 23, 42, 0.09);
-            border-radius: var(--lg-radius-pill);
-            padding: 0.24rem 0.72rem;
-        }
-
-        .lg-brief-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-            gap: 0.75rem;
-            margin-block-end: 0.9rem;
-        }
-
-        .lg-brief-box {
-            background: rgba(255, 255, 255, 0.62);
-            border: 1px solid rgba(255, 255, 255, 0.86);
-            border-radius: var(--lg-radius-control);
-            padding: 0.78rem 0.95rem;
-        }
-
-        .lg-brief-box.is-purpose {
-            border-inline-start: 3px solid var(--lg-accent);
-            background: linear-gradient(145deg var(--in-oklab), rgba(15, 118, 110, 0.07), rgba(255, 255, 255, 0.74));
-        }
-
-        .lg-brief-label {
-            font-size: 0.72rem;
-            font-weight: 740;
-            letter-spacing: 0.05em;
-            color: var(--lg-accent-deep);
-            margin-block-end: 0.28rem;
-        }
-
-        .lg-brief-text {
-            font-size: 0.86rem;
-            color: var(--lg-ink-secondary);
-            line-height: 1.5;
-            margin: 0;
-            text-wrap: pretty;
         }
 
         .lg-weather-heading {
-            font-size: 0.74rem;
-            font-weight: 730;
-            letter-spacing: 0.05em;
+            font-size: 0.78rem;
+            font-weight: 680;
             color: var(--lg-ink-muted);
             margin-block-end: 0.45rem;
         }
@@ -1764,7 +1286,11 @@ def inject_custom_css() -> None:
         .lg-weather-strip {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: 0.55rem;
+            gap: 0.65rem;
+        }
+
+        .lg-weather-strip.is-compact {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
         }
 
         @container (max-width: 720px) {
@@ -1774,39 +1300,40 @@ def inject_custom_css() -> None:
         }
 
         @container (max-width: 520px) {
-            .lg-weather-strip {
+            .lg-weather-strip,
+            .lg-weather-strip.is-compact {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
         }
 
         .lg-weather-item {
-            background: rgba(255, 255, 255, 0.72);
-            border: 1px solid rgba(255, 255, 255, 0.92);
-            border-radius: var(--lg-radius-control);
-            padding: 0.58rem 0.75rem;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            background: var(--lg-card-bg);
+            border: 1px solid var(--lg-card-border);
+            border-radius: var(--lg-radius-card);
+            padding: 0.875rem 1rem;
+            box-shadow: none;
         }
 
         .lg-weather-key {
-            font-size: 0.71rem;
-            font-weight: 660;
+            font-size: 0.78rem;
+            font-weight: 600;
             color: var(--lg-ink-muted);
-            margin-block-end: 0.14rem;
+            margin-block-end: 0.2rem;
         }
 
         .lg-weather-val {
-            font-size: 0.88rem;
-            font-weight: 730;
+            font-size: 0.96rem;
+            font-weight: 700;
             color: var(--lg-ink);
             font-variant-numeric: tabular-nums;
             line-height: 1.3;
         }
 
         .lg-weather-sub {
-            font-size: 0.73rem;
-            color: var(--lg-ink-secondary);
+            font-size: 0.75rem;
+            color: var(--lg-ink-muted);
             line-height: 1.35;
-            margin-block-start: 0.12rem;
+            margin-block-start: 0.16rem;
         }
 
         /* Persistent Field Helper Note */
@@ -1818,66 +1345,50 @@ def inject_custom_css() -> None:
             margin-block-end: 0.65rem;
         }
 
-        /* Executive Verdict Banner (Results) */
-        .lg-verdict-card {
-            background: linear-gradient(
-                135deg var(--in-oklab),
-                rgba(255, 255, 255, 0.82) 0%,
-                rgba(240, 253, 250, 0.72) 55%,
-                rgba(236, 247, 254, 0.70) 100%
-            );
-            backdrop-filter: var(--lg-blur);
-            -webkit-backdrop-filter: var(--lg-blur);
-            border: 1px solid rgba(15, 118, 110, 0.28);
-            border-radius: var(--lg-radius-panel);
-            padding: 1.25rem 1.4rem;
-            margin-block: 0.5rem 1.1rem;
-            box-shadow:
-                inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
-                var(--lg-shadow-md);
-            corner-shape: squircle;
+        /* Standardized Verdict KPI Tiles & Borderless Summary */
+        .lg-verdict-section {
+            margin-block: 0.4rem 1.05rem;
         }
 
         .lg-verdict-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
             gap: 0.75rem;
-            margin-block: 0.7rem 0.85rem;
+            margin-block-end: 0.75rem;
         }
 
         .lg-verdict-tile {
-            background: rgba(255, 255, 255, 0.74);
-            border: 1px solid rgba(255, 255, 255, 0.92);
-            border-radius: var(--lg-radius-control);
-            padding: 0.75rem 0.92rem;
-            box-shadow: var(--lg-shadow-sm);
+            background: var(--lg-card-bg);
+            border: 1px solid var(--lg-card-border);
+            border-radius: var(--lg-radius-card);
+            padding: 0.875rem 1rem;
+            box-shadow: none;
         }
 
         .lg-verdict-tile-label {
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
+            font-size: 0.8rem;
+            font-weight: 600;
             color: var(--lg-ink-muted);
-            margin-block-end: 0.2rem;
+            margin-block-end: 0.22rem;
         }
 
         .lg-verdict-tile-val {
-            font-size: clamp(1.08rem, 0.95rem + 0.45vw, 1.38rem);
-            font-weight: 780;
+            font-size: clamp(1.15rem, 1rem + 0.45vw, 1.4rem);
+            font-weight: 700;
             color: var(--lg-ink);
             font-variant-numeric: tabular-nums;
             line-height: 1.24;
         }
 
         .lg-verdict-tile-sub {
-            font-size: 0.78rem;
-            color: var(--lg-ink-secondary);
+            font-size: 0.76rem;
+            color: var(--lg-ink-muted);
             margin-block-start: 0.2rem;
             line-height: 1.38;
         }
 
         .lg-verdict-summary {
-            font-size: 0.9rem;
+            font-size: 0.92rem;
             color: var(--lg-ink);
             line-height: 1.56;
             margin: 0;
@@ -1888,49 +1399,20 @@ def inject_custom_css() -> None:
             display: flex;
             flex-wrap: wrap;
             gap: 0.45rem;
-            margin-block-start: 0.75rem;
+            margin-block-start: 0.65rem;
         }
 
         .lg-diff-chip {
             display: inline-flex;
             align-items: center;
-            padding: 0.24rem 0.68rem;
+            padding: 0.22rem 0.65rem;
             border-radius: var(--lg-radius-pill);
-            background: rgba(15, 118, 110, 0.11);
-            border: 1px solid rgba(15, 118, 110, 0.26);
+            background: rgba(15, 118, 110, 0.10);
+            border: 1px solid rgba(15, 118, 110, 0.24);
             color: var(--lg-accent-deep);
             font-size: 0.77rem;
-            font-weight: 660;
+            font-weight: 640;
             font-variant-numeric: tabular-nums;
-        }
-
-        .lg-empty-steps {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 0.65rem;
-            margin-block-start: 1.2rem;
-            text-align: start;
-        }
-
-        .lg-empty-step {
-            background: rgba(255, 255, 255, 0.68);
-            border: 1px solid rgba(255, 255, 255, 0.88);
-            border-radius: var(--lg-radius-control);
-            padding: 0.72rem 0.88rem;
-        }
-
-        .lg-empty-step-title {
-            font-size: 0.8rem;
-            font-weight: 720;
-            color: var(--lg-ink);
-            margin-block-end: 0.2rem;
-        }
-
-        .lg-empty-step-desc {
-            font-size: 0.76rem;
-            color: var(--lg-ink-secondary);
-            line-height: 1.42;
-            margin: 0;
         }
 
         /* Touch-friendly target boost */
@@ -1987,22 +1469,11 @@ def inject_custom_css() -> None:
 
         /* Windows High Contrast / Forced Colors Mode support */
         @media (forced-colors: active) {
-            .lg-hero,
-            .lg-page-header,
-            .lg-card,
-            .lg-step-card,
             .lg-epa-tile,
             .lg-epa-result,
-            .lg-spec-card,
-            .lg-telemetry-bar,
-            .lg-callout,
-            .lg-empty-state,
-            .lg-nav-card,
-            .lg-mode-card,
-            .lg-brief-card,
-            .lg-verdict-card,
+            .lg-weather-item,
+            .lg-verdict-tile,
             .lg-ram-panel,
-            .lg-sidebar-brand,
             div[data-testid="stMetric"],
             div[data-testid="stForm"],
             div[data-testid="stPlotlyChart"],
@@ -2026,63 +1497,34 @@ def render_html_block(markup: str) -> None:
     _render_html(markup)
 
 
-def render_hero_banner(
-    eyebrow: str,
-    title: str,
-    subtitle_html: str,
-    tags: list[str] | None = None,
-) -> None:
-    """Renders the primary Liquid Glass hero banner for the Home page."""
-    chips_html = ""
-    if tags:
-        chips = "".join(f'<span class="lg-glass-chip">{escape(tag)}</span>' for tag in tags)
-        chips_html = f'<div class="lg-tag-row">{chips}</div>'
-
-    _render_html(
-        f"""
-        <header class="lg-hero">
-            <div class="lg-eyebrow"><span class="lg-eyebrow-dot" aria-hidden="true"></span>{escape(eyebrow)}</div>
-            <h1>{escape(title)}</h1>
-            <p class="lg-lead">{subtitle_html}</p>
-            {chips_html}
-        </header>
-        """
-    )
-
-
-def render_page_header(
-    eyebrow: str,
-    title: str,
-    subtitle_html: str,
-    meta_chips: list[str] | None = None,
-) -> None:
-    """Renders a cohesive Liquid Glass header strip for interior pages."""
-    chips_html = ""
-    if meta_chips:
-        chips = "".join(f'<span class="lg-glass-chip">{escape(chip)}</span>' for chip in meta_chips)
-        chips_html = f'<div class="lg-tag-row">{chips}</div>'
-
+def render_page_header(title: str, subtitle: str) -> None:
+    """Renders a compact, flat header with a clear title and single-line scope subtitle."""
     _render_html(
         f"""
         <header class="lg-page-header">
-            <div class="lg-eyebrow"><span class="lg-eyebrow-dot" aria-hidden="true"></span>{escape(eyebrow)}</div>
             <h1>{escape(title)}</h1>
-            <p>{subtitle_html}</p>
-            {chips_html}
+            <p>{escape(subtitle)}</p>
         </header>
         """
     )
 
 
-def render_section_header(title: str, subtitle: str | None = None, eyebrow: str | None = None) -> None:
-    """Renders a clean editorial section heading with optional eyebrow and subtitle."""
+def render_section_header(
+    title: str,
+    subtitle: str | None = None,
+    eyebrow: str | None = None,
+    level: int = 2,
+) -> None:
+    """Renders a clean editorial section heading (`h2` or `h3`) with optional eyebrow and subtitle."""
+    tag = "h3" if level == 3 else "h2"
+    cls = "lg-section-head is-sub" if level == 3 else "lg-section-head"
     eyebrow_html = f'<div class="lg-section-eyebrow">{escape(eyebrow)}</div>' if eyebrow else ""
     sub_html = f'<p class="lg-section-sub">{escape(subtitle)}</p>' if subtitle else ""
     _render_html(
         f"""
-        <div class="lg-section-head">
+        <div class="{cls}">
             {eyebrow_html}
-            <h2>{escape(title)}</h2>
+            <{tag}>{escape(title)}</{tag}>
             {sub_html}
         </div>
         """
@@ -2090,7 +1532,7 @@ def render_section_header(title: str, subtitle: str | None = None, eyebrow: str 
 
 
 def render_step_cards(steps: list[tuple[str, str, str]], columns: int = 4) -> None:
-    """Renders a container-responsive grid of Liquid Glass numbered step cards."""
+    """Renders a container-responsive borderless grid of numbered step columns."""
     grid_class = "lg-step-grid" if columns == 4 else "lg-grid-3"
     cards_html = "".join(
         f"""
@@ -2141,45 +1583,11 @@ def render_air_quality_guide_image() -> None:
         st.image(
             str(IQAIR_GUIDE_IMAGE_PATH),
             caption=(
-                "Perbandingan Ambang Batas PM2.5 (µg/m³): US AQI (US EPA 2024), China AQI (Beijing), "
-                "dan Pedoman WHO 2024 (0–5.0 µg/m³) · Sumber: IQAir"
+                "Label status di aplikasi ini memakai standar US EPA 2024; kolom China AQI hanya sebagai konteks lokal "
+                "Beijing (disertai pedoman WHO 2024). Sumber: IQAir."
             ),
             width="stretch",
         )
-    render_callout_card(
-        label="Sumber: IQAir · Perbandingan Standar US EPA vs Tiongkok (Beijing)",
-        body_html=(
-            "Label status kesehatan otomatis pada sistem ini mengikuti standar <strong>US EPA PM2.5 (2024)</strong> "
-            "yang lebih ketat (sesuai stasiun pemantau Kedubes AS Beijing), sedangkan kolom <strong>China PM2.5 / "
-            "China AQI</strong> menunjukkan ambang batas resmi Tiongkok sebagai konteks lokal Beijing."
-        ),
-    )
-
-
-def render_telemetry_bar(items: list[tuple[str, str]]) -> None:
-    """Renders a horizontal Liquid Glass metadata strip with key-value telemetry pairs."""
-    blocks = "".join(
-        f"""
-        <div class="lg-telemetry-item">
-            <span class="lg-telemetry-label">{escape(label)}</span>
-            <span class="lg-telemetry-value">{escape(value)}</span>
-        </div>
-        """
-        for label, value in items
-    )
-    _render_html(f'<div class="lg-telemetry-bar">{blocks}</div>')
-
-
-def render_callout_card(label: str, body_html: str) -> None:
-    """Renders a calm Liquid Glass callout panel with an accent edge."""
-    _render_html(
-        f"""
-        <aside class="lg-callout">
-            <div class="lg-callout-label">{escape(label)}</div>
-            <p class="lg-callout-body">{body_html}</p>
-        </aside>
-        """
-    )
 
 
 def render_epa_result_card(
@@ -2189,7 +1597,7 @@ def render_epa_result_card(
     timesfm_pi: tuple[float, float] | None = None,
     actual_val: float | None = None,
 ) -> None:
-    """Renders a Liquid Glass prediction readout card with US EPA badge and advisory blocks."""
+    """Renders a standardized EPA prediction result card with flattened advisory paragraphs."""
     badge = get_epa_badge_info(pm25_val)
 
     chips: list[str] = []
@@ -2231,11 +1639,11 @@ def render_epa_result_card(
             </div>
             <hr class="lg-epa-divider">
             <div class="lg-epa-advisory-grid">
-                <div class="lg-epa-advisory-box">
+                <div class="lg-epa-advisory-item">
                     <div class="lg-epa-advisory-label">Saran Kesehatan</div>
                     <p class="lg-epa-advisory-text">{escape(badge.health_advice)}</p>
                 </div>
-                <div class="lg-epa-advisory-box">
+                <div class="lg-epa-advisory-item">
                     <div class="lg-epa-advisory-label">Tindakan Peringatan Dini</div>
                     <p class="lg-epa-advisory-text">{escape(badge.policy_action)}</p>
                 </div>

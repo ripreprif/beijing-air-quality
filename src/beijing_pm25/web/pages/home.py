@@ -4,15 +4,13 @@ import streamlit as st
 
 from beijing_pm25.web.charts import plot_benchmark_metric_bars
 from beijing_pm25.web.state import (
-    ALL_MODELS,
     get_epa_metrics_df,
     get_leaderboard_df,
-    get_loaded_models,
 )
 from beijing_pm25.web.ui import (
     render_air_quality_guide_image,
-    render_hero_banner,
     render_html_block,
+    render_page_header,
     render_section_header,
     render_step_cards,
 )
@@ -31,58 +29,48 @@ def render_home_page() -> None:
     best_alarm_model = str(epa_df["Alarm >150 Acc (%)"].idxmax())
     best_alarm_val = float(epa_df.loc[best_alarm_model, "Alarm >150 Acc (%)"])
 
-    render_hero_banner(
-        eyebrow="CRISP-DM × MLOPS · PERINGATAN DINI KUALITAS UDARA",
-        title="Sistem Prediksi Kualitas Udara Beijing (PM2.5)",
-        subtitle_html=(
-            "Platform analitik dan inferensi untuk meramalkan konsentrasi <strong>PM2.5 (µg/m³) satu jam ke depan</strong> "
-            "secara bebas kebocoran data (<em>Zero Data Leakage</em>), membandingkan <strong>7 arsitektur Machine Learning "
-            "dan Foundation Model Deep Learning</strong> dengan pemuatan memori <em>On-Demand Lazy Loading</em>."
-        ),
-        tags=[
-            f"{len(ALL_MODELS)} Model Teruji",
-            "43.800 Jam Sensor (2010–2014)",
-            f"Alarm >150 Tertinggi: {best_alarm_val:.2f}% ({best_alarm_model})",
-            "Standar 6-Kategori US EPA",
-        ],
+    render_page_header(
+        title="Prakiraan PM2.5 Per Jam di Beijing",
+        subtitle="Prediksi PM2.5 (µg/m³) satu jam ke depan · data 2010–2014, uji 2014.",
     )
 
     # Row 1: 4 Primary KPI Cards
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.metric(
-            label="Model Tersedia",
-            value=f"{len(ALL_MODELS)} Model",
-            delta=f"{len(get_loaded_models())} aktif di RAM",
+            label="MAE terbaik · Test 2014",
+            value=f"{best_mae_val:.3f} µg/m³",
+            delta=best_mae_model,
             delta_color="off",
-            help="4 Pipeline Scikit-Learn + 2 Varian Foundation Model PyTorch (TimesFM v3.0 Zero-Shot & + Kovariat) + 1 Causal Persistence Baseline.",
+            help=f"{best_mae_model} mencapai rata-rata kesalahan absolut terendah sepanjang 8 661 jam asli tahun 2014.",
         )
     with c2:
         st.metric(
-            label="Juara MAE (Test 2014)",
-            value=best_mae_model,
-            delta=f"MAE {best_mae_val:.3f} µg/m³ (#1)",
-            help=f"{best_mae_model} mencapai rata-rata kesalahan absolut terendah sepanjang 8.661 jam asli tahun 2014.",
+            label="RMSE terbaik · Test 2014",
+            value=f"{best_rmse_val:.3f} µg/m³",
+            delta=f"{best_rmse_model} · R² {best_r2_val:.4f}",
+            delta_color="off",
+            help=f"{best_rmse_model} mencapai RMSE terendah dan R² tertinggi pada data uji 2014.",
         )
     with c3:
         st.metric(
-            label="Juara RMSE & R²",
-            value=f"{best_rmse_val:.3f} µg/m³",
-            delta=f"{best_rmse_model} · R² {best_r2_val:.4f}",
-            help=f"Alarm Bahaya >150 µg/m³ tertinggi dicapai oleh {best_alarm_model} ({best_alarm_val:.2f}%).",
+            label="Akurasi alarm >150 µg/m³",
+            value=f"{best_alarm_val:.2f}%",
+            delta=best_alarm_model,
+            delta_color="off",
+            help=f"Akurasi deteksi alarm bahaya >150 µg/m³ tertinggi dicapai oleh {best_alarm_model}.",
         )
     with c4:
         st.metric(
-            label="Dataset (2010–2014)",
-            value="43.800 Jam",
-            delta="Test: 8.661 jam asli",
+            label="Jam uji teramati",
+            value="8 661",
+            delta="dari 8 760 jam (2014)",
             delta_color="off",
-            help="Train: 2010–2012 | Validation: 2013 | Final Test: 2014.",
+            help="Train: 2010–2012 | Validation: 2013 | Final Test: 2014 (evaluasi hanya pada is_observed == True).",
         )
 
     # Row 2: System Workflow & Lazy-Loading Architecture
     render_section_header(
-        eyebrow="ARSITEKTUR PIPELINE",
         title="Alur Kerja Sistem (End-to-End CRISP-DM × MLOps)",
         subtitle="Empat tahap terisolasi dari pembersihan sensor kronologis hingga klasifikasi status kesehatan US EPA.",
     )
@@ -121,7 +109,6 @@ def render_home_page() -> None:
 
     # Row 3: Quick Visual Snapshot of the 7 Models
     render_section_header(
-        eyebrow="RINGKASAN PERFORMA TEST 2014",
         title="Peringkat Akurasi 7 Model pada Data Uji",
         subtitle="Perbandingan langsung rata-rata kesalahan absolut (MAE) dan sensitivitas kesalahan besar (RMSE) pada 8.661 jam asli.",
     )
@@ -130,7 +117,6 @@ def render_home_page() -> None:
 
     # Row 4: Air Quality Status Guide — US EPA vs China (Beijing) via IQAir
     render_section_header(
-        eyebrow="STANDAR KESELAMATAN PUBLIK",
         title="Panduan Kualitas Udara PM2.5: Standar US EPA vs Tiongkok (Beijing)",
         subtitle=(
             "Perbandingan ambang batas PM2.5 (µg/m³) antara US EPA (diterapkan otomatis pada hasil ramalan sistem), "
@@ -141,45 +127,40 @@ def render_home_page() -> None:
 
     # Row 5: Interactive Navigation Guide
     render_section_header(
-        eyebrow="EKSPLORASI DASHBOARD",
         title="Panduan Menu Navigasi",
         subtitle="Pilih modul yang ingin Anda telusuri secara langsung dari ringkasan di bawah atau melalui bilah samping.",
     )
     nav_pages = st.session_state.get("_nav_pages", {})
     nav_items = [
         (
-            "MODUL 01 · DATA & EDA",
             "Penjelasan Data & Eksplorasi",
-            "Telusuri sumber dataset Beijing, kamus satuan 19 fitur cuaca dan fitur lag, protokol pencegahan kebocoran data, serta grafik interaktif tren, distribusi, dan korelasi.",
+            "Sumber dataset Beijing, kamus 19 fitur cuaca dan 456 lag, protokol anti-leakage, serta grafik EDA interaktif.",
             "data-eda",
             "Buka Penjelasan Data & EDA",
         ),
         (
-            "MODUL 02 · BENCHMARK",
             "Tentang Model & Evaluasi",
-            "Bandingkan cara kerja dan keunggulan ketujuh model, inspeksi tabel komparasi metrik dengan sorotan pemenang otomatis, dan analisis kurva Aktual vs Prediksi pada episode 2014.",
+            "Cara kerja 7 model, tabel komparasi metrik dengan sorotan terbaik, dan kurva Aktual vs Prediksi pada episode 2014.",
             "models-benchmark",
             "Buka Model & Evaluasi",
         ),
         (
-            "MODUL 03 · INTERAKTIF",
             "Uji Coba Ramal (Playground)",
-            "Pilih skenario historis nyata atau modifikasi parameter cuaca secara bebas (Simulasi What-If), aktifkan 1 hingga 7 model secara lazy-load, dan lihat status peringatan EPA.",
+            "Uji skenario historis 2014, tebak buta murni Train, atau simulasi cuaca What-If beserta status peringatan US EPA.",
             "forecasting-playground",
             "Buka Uji Coba Ramal",
         ),
     ]
 
     cols = st.columns(3)
-    for col, (kicker, title, desc, page_key, btn_label) in zip(cols, nav_items, strict=False):
+    for col, (title, desc, page_key, btn_label) in zip(cols, nav_items, strict=False):
         with col:
             render_html_block(
                 f"""
-                <article class="lg-nav-card">
-                    <div class="lg-nav-card-kicker">{kicker}</div>
+                <div class="lg-nav-item">
                     <h3>{title}</h3>
                     <p>{desc}</p>
-                </article>
+                </div>
                 """
             )
             target_page = nav_pages.get(page_key)

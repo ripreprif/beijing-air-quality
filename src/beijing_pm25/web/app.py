@@ -46,11 +46,8 @@ def _render_sidebar_memory_panel() -> None:
         render_html_block(
             """
             <div class="lg-sidebar-brand">
-                <div class="lg-sidebar-eyebrow">BEIJING AIR QUALITY</div>
-                <div class="lg-sidebar-title">PM2.5 Forecast Studio</div>
-                <div class="lg-sidebar-sub">
-                    Sistem prediksi kualitas udara per jam dan peringatan dini standar US EPA.
-                </div>
+                <div class="lg-sidebar-title">PM2.5 Beijing</div>
+                <div class="lg-sidebar-sub">Prakiraan per jam · standar US EPA</div>
             </div>
             """
         )
@@ -77,16 +74,6 @@ def _render_sidebar_memory_panel() -> None:
             st.cache_resource.clear()
             st.session_state["loaded_models"] = set()
             st.rerun()
-
-        render_html_block(
-            """
-            <div class="lg-sidebar-meta">
-                <div><strong>Arsitektur:</strong> mlops-industrialization</div>
-                <div><strong>Dataset:</strong> Beijing PM2.5 (2010–2014)</div>
-                <div><strong>Evaluasi:</strong> Kronologis · Zero Leakage</div>
-            </div>
-            """
-        )
 
 
 def run_app() -> None:

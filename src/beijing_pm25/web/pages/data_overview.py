@@ -11,7 +11,6 @@ from beijing_pm25.web.charts import (
 )
 from beijing_pm25.web.state import get_cleaned_dataset_df
 from beijing_pm25.web.ui import (
-    render_callout_card,
     render_html_block,
     render_page_header,
     render_section_header,
@@ -150,17 +149,8 @@ def render_data_overview_page() -> None:
     missing_pct = (missing_filled / total_rows) * 100.0 if total_rows else 0.0
 
     render_page_header(
-        eyebrow="MODUL 01 · DATA UNDERSTANDING & PREPARATION",
-        title="Penjelasan Data & Eksplorasi Interaktif (EDA)",
-        subtitle_html=(
-            "Sumber dataset: <strong>UCI Machine Learning Repository — Beijing PM2.5 Hourly Dataset</strong> "
-            "(Stasiun Pemantau Kualitas Udara Kedutaan Besar AS di Beijing, Tiongkok)."
-        ),
-        meta_chips=[
-            "Resolusi Per Jam (1H)",
-            "2 Jan 2010 – 31 Des 2014",
-            "19 Fitur Dasar · 456 Lag",
-        ],
+        title="Data & EDA",
+        subtitle="Dataset UCI Beijing PM2.5 (Kedubes AS), per jam, 2 Jan 2010 – 31 Des 2014.",
     )
 
     # Top Dataset Summary Metrics
@@ -182,15 +172,14 @@ def render_data_overview_page() -> None:
 
     # Section 1: Chronological Split & Zero Data Leakage Architecture
     render_section_header(
-        eyebrow="PROTOKOL INTEGRITAS DATA",
         title="Preprocessing & Pencegahan Kebocoran Data (Zero Data Leakage)",
         subtitle="Seluruh pemisahan waktu, imputasi, dan penskalaan dirancang ketat agar informasi masa depan tidak pernah bocor.",
     )
 
     render_html_block(
         """
-        <div class="lg-split-bar-card">
-            <div style="font-size:0.82rem; font-weight:700; color:var(--lg-ink);">
+        <div class="lg-split-bar">
+            <div class="lg-split-title">
                 Proporsi Pembagian Kronologis Dataset (43.800 Jam)
             </div>
             <div class="lg-split-track" aria-hidden="true">
@@ -245,7 +234,6 @@ def render_data_overview_page() -> None:
 
     # Section 2: Feature Dictionary Tables
     render_section_header(
-        eyebrow="DOKUMENTASI FITUR",
         title="Kamus Fitur Input & Rekayasa Fitur",
         subtitle="Rincian satuan, makna meteorologi, dan transformasi fitur dari data mentah hingga matriks lag.",
     )
@@ -265,7 +253,6 @@ def render_data_overview_page() -> None:
 
     # Section 3: Interactive Plotly EDA Charts
     render_section_header(
-        eyebrow="EKSPLORASI VISUAL",
         title="Visualisasi Eksplorasi Data Interaktif (Plotly)",
         subtitle="Gunakan zoom, pan, dan toggle legenda pada grafik untuk menelusuri dinamika musiman dan korelasi cuaca.",
     )
@@ -286,13 +273,7 @@ def render_data_overview_page() -> None:
         )
         fig_ts = plot_eda_timeseries(df, resolution=res_choice)
         st.plotly_chart(fig_ts, width="stretch", theme=None)
-        render_callout_card(
-            label="Panduan Interaksi Grafik",
-            body_html=(
-                "Gunakan <em>range slider</em> di bagian bawah grafik atau seret kursor pada area plot untuk "
-                "memperbesar periode badai polusi musim dingin tertentu."
-            ),
-        )
+        st.caption("Seret area plot atau gunakan range slider di bawah grafik untuk memperbesar periode tertentu.")
 
     with eda_tab2:
         log_toggle = st.toggle("Gunakan Transformasi Logaritmik log(1 + PM2.5)", value=False)
@@ -304,12 +285,8 @@ def render_data_overview_page() -> None:
 
     with eda_tab3:
         st.plotly_chart(plot_correlation_heatmap(df), width="stretch", theme=None)
-        render_callout_card(
-            label="Temuan Meteorologi Utama",
-            body_html=(
-                "Angin Barat Laut (<code>cbwd_NW</code>), kecepatan angin sesaat (<code>wind_speed</code>), dan selisih "
-                "suhu–embun (<code>temp_dewp_spread</code>) berkorelasi negatif dengan PM2.5 (efek pembersihan polusi), "
-                "sedangkan titik embun (<code>DEWP</code>) dan angin Tenggara (<code>cbwd_SE</code>) berkorelasi positif "
-                "(memperkuat akumulasi aerosol)."
-            ),
+        st.markdown(
+            "**Temuan Meteorologi Utama:** Angin Barat Laut (`cbwd_NW`), kecepatan angin sesaat (`wind_speed`), dan "
+            "selisih suhu–embun (`temp_dewp_spread`) berkorelasi negatif dengan PM2.5 (efek pembersihan polusi), "
+            "sedangkan titik embun (`DEWP`) dan angin Tenggara (`cbwd_SE`) berkorelasi positif (memperkuat akumulasi aerosol)."
         )

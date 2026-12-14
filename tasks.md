@@ -134,3 +134,59 @@ Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan m
 - [x] **F.4 Grafik Plotly Interaktif (`web/charts.py`)**: Tren time-series, distribusi target, donat 6 kategori EPA, heatmap Spearman (khusus Train), bar MAE/RMSE dengan *highlight* terbaik, kurva Aktual vs Prediksi multi-model (+pita P10–P90), dan lintasan ramalan Playground.
 - [x] **F.5 Empat Halaman `st.navigation`**: `1. Beranda` (KPI & alur kerja), `2. Penjelasan Data & EDA`, `3. Tentang Model & Evaluasi` (tabel *highlight* otomatis + kurva per episode + diagnosis rezim), `4. Uji Coba Ramal` (skenario historis, simulasi *What-If*, `st.form` dengan tombol **Jalankan Prediksi**, badge EPA + saran kesehatan).
 - [x] **F.6 Pengujian & Quality Gate**: `tests/test_web_app.py` (uji headless `streamlit.testing.v1.AppTest`, termasuk klik tombol prediksi dan verifikasi *lazy loading*). Jalankan: `uv run streamlit run streamlit_app.py`.
+
+# TASKS.md — Streamlit Forecast UI: Hierarchy, Cards & Text Refinement
+
+## Context & Scope
+- **Current State:** Core layout, model pipeline, and forecast charts are already decent and functional.
+- **Target Problem:** Over-styled/redundant cards, generic "AI SaaS" hero sections, weak typographic hierarchy, and verbose or repetitive text explanations.
+- **Stack:** Python, Streamlit, Plotly/Altair/Matplotlib.
+- **Strict Negative Constraints:**
+  - **Preserve existing structure & ML logic:** Do NOT redesign the overall layout, touch model inference/preprocessing code, or change chart data logic.
+  - **Kill card bloat:** Do NOT wrap ordinary paragraphs, explanations, or single sentences inside bordered cards, glassmorphism boxes, `st.info()`, or `st.success()`. Reserve containers/cards strictly for high-signal KPI metrics or distinct interactive panels.
+  - **Kill AI hero slop:** Do NOT use marketing fluff (*"Welcome to..."*, *"Powered by cutting-edge AI..."*, *"Unlock actionable insights..."*), gradient hero banners, or decorative pill badges (`NEW`, `AI-POWERED`, `LIVE`).
+  - **Minimal emojis:** Strip decorative emojis from headers, cards, and metric labels (0 emojis preferred; max 1 only if functionally marking a status/alert).
+
+---
+
+## Phase 1: Targeted Audit (Run with Opus 5.5 — Medium Effort)
+*Do NOT edit any code files in this phase. Inspect the codebase and output a concise checklist of exact changes.*
+
+- [ ] **1.1 Hero & Top-of-Page Audit**
+  - Inspect the top header/hero area in `app.py` (or main page).
+  - Flag oversized titles, bloated subtitle paragraphs, decorative badges, or unnecessary hero wrapper cards.
+  - Propose a compact, functional header: **1 clear title** (what is being forecasted + target variable) + **1 concise subtitle** (under 15 words stating dataset/horizon scope).
+- [ ] **1.2 Card & Container Declutter Audit**
+  - Audit every custom HTML/CSS card (`st.markdown(..., unsafe_allow_html=True)`), `st.container(border=True)`, and `st.info()`/`st.warning()` block.
+  - Classify each card as **Keep** (essential KPI metric or primary control group) or **Flatten** (plain prose, methodology notes, or chart captions trapped inside boxes).
+  - Flag nested cards (cards inside cards) and inconsistent padding/border-radius across remaining KPI cards.
+- [ ] **1.3 Typographic Hierarchy & Readability Audit**
+  - Check heading progression (`st.title` -> `st.header` -> `st.subheader` -> `st.caption`): flag skipped levels or oversized headings used for minor chart labels.
+  - Check prose line length and density: flag explanatory text blocks stretching full-width (`>75` characters per line) or exceeding 4 consecutive lines without visual breaks.
+  - Check numeric alignment: verify KPI numbers and error metrics (RMSE, MAE, MAPE, R²) use `tabular-nums` / clean visual contrast between the primary number and its label/delta.
+- [ ] **1.4 Text Explanation & Copy Precision Audit**
+  - Flag generic AI phrasing, repetitive transition words (*"Moreover," "Furthermore," "Notably"*), and filler intros/outros in model explanations and chart interpretations.
+  - Rewrite verbose explanations into a **1-sentence core takeaway** followed by **2–3 tight bullet points with bold lead-ins** (keeping exact domain units and evaluation figures intact).
+- [ ] **1.5 Output Phase 1 Audit Report**
+  - List findings as: `[File:Line] -> Current Issue (Hero / Card / Type / Copy) -> Exact Proposed Replacement`. Pause for approval before editing.
+
+---
+
+## Phase 2: Clean Execution (Apply Approved Fixes)
+- [ ] **2.1 Tighten Hero & Header Hierarchy**
+  - Replace bloated hero banners with a clean, compact title + single-line scope subtitle directly above the primary controls/KPIs.
+- [ ] **2.2 Flatten Unnecessary Cards & Standardize KPI Cards**
+  - Unwrap prose explanations from bordered boxes and `st.info()` callouts into clean, borderless layout sections.
+  - Standardize remaining KPI metric cards (consistent padding, subtle 1px border, muted label, bold tabular number, clear unit).
+- [ ] **2.3 Enforce Clean Typography CSS**
+  - Apply minimal scoped CSS for clear type scale (`1rem` / `16px` body, `1.55` line-height), constrained prose width (`max-width: 70ch` on text explanations), and `font-variant-numeric: tabular-nums` on metrics/tables.
+- [ ] **2.4 Tighten Explanatory Copy**
+  - Replace AI-sounding prose blocks with crisp, concrete interpretations (lead with the finding, state the numbers/units, remove filler).
+  - Move deep technical notes (hyperparameters, training split details) out of the main flow into a collapsed `st.expander("Methodology & Model Parameters")`.
+
+---
+
+## Phase 3: Verification
+- [ ] Run `streamlit run app.py` and verify that existing charts, sidebar controls, and forecasting outputs work identically with zero console warnings.
+- [ ] Visually check that the eye lands in order: **Title/Scope -> Key KPIs -> Forecast Chart -> Concise Takeaways** (no competing boxes or walls of text).
+- [ ] Commit with Conventional Commits (`refactor(ui): simplify hero, flatten prose cards, and refine typography`).

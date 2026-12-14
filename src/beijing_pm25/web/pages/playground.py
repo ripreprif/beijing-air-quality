@@ -25,12 +25,10 @@ from beijing_pm25.web.state import (
 )
 from beijing_pm25.web.ui import (
     get_epa_badge_info,
-    render_callout_card,
     render_epa_result_card,
     render_html_block,
     render_page_header,
     render_section_header,
-    render_telemetry_bar,
 )
 
 MODE_HISTORICAL = "Uji Kejadian Nyata (Rolling 1-Jam)"
@@ -381,22 +379,13 @@ def _render_scenario_briefing(
 
     render_html_block(
         f"""
-        <section class="lg-brief-card">
-            <div class="lg-brief-top">
-                <span class="lg-glass-chip">{escape(spec.tag)}</span>
-                <span class="lg-brief-timeline">
-                    Data dibaca s.d. {ref_ts.strftime("%d %b %Y, %H:%M")} &rarr; Meramal {target_ts.strftime("%d %b %Y, %H:%M")}
-                </span>
+        <section class="lg-brief-section">
+            <div class="lg-brief-meta">
+                {escape(spec.tag)} &middot; Data dibaca s.d. {ref_ts.strftime("%d %b %Y, %H:%M")} &rarr; Meramal {target_ts.strftime("%d %b %Y, %H:%M")}
             </div>
-            <div class="lg-brief-grid">
-                <div class="lg-brief-box">
-                    <div class="lg-brief-label">Apa yang Terjadi di Beijing?</div>
-                    <p class="lg-brief-text">{escape(spec.what_happened)}</p>
-                </div>
-                <div class="lg-brief-box is-purpose">
-                    <div class="lg-brief-label">Tujuan Uji Coba Ini</div>
-                    <p class="lg-brief-text">{escape(spec.what_this_tests)}</p>
-                </div>
+            <div class="lg-brief-notes">
+                <p><strong>Kejadian:</strong> {escape(spec.what_happened)}</p>
+                <p><strong>Yang diuji:</strong> {escape(spec.what_this_tests)}</p>
             </div>
             <div class="lg-weather-heading">
                 Kondisi Sensor Asli 1 Jam Sebelum Target ({ref_ts.strftime("%H:%M")})
@@ -436,7 +425,7 @@ def _render_scenario_briefing(
 
 
 def _render_blind_isolation_briefing(target_ts: pd.Timestamp) -> None:
-    """Renders the Zero-Test-Access briefing card for Mode 2 (Pure Train-Only Blind Test)."""
+    """Renders the flattened Pure Train-Only context strip for Mode 2."""
     _, _, train_obs_count = get_train_seasonal_profile()
     day_name = INDONESIAN_DAYS[int(target_ts.day_of_week)]
     season_name = _describe_season(int(target_ts.month))
@@ -444,33 +433,18 @@ def _render_blind_isolation_briefing(target_ts: pd.Timestamp) -> None:
 
     render_html_block(
         f"""
-        <section class="lg-brief-card">
-            <div class="lg-brief-top">
-                <span class="lg-glass-chip">Isolasi Penuh · 0 Baris Data Test Dilihat Mesin</span>
-                <span class="lg-brief-timeline">
-                    Belajar: Train 2010–2012 &rarr; Tebak Buta: {day_name}, {target_ts.strftime("%d %b %Y · %H:%M")}
-                </span>
+        <section class="lg-brief-section">
+            <div class="lg-brief-meta">
+                Belajar: Train 2010–2012 ({train_count_fmt} jam) &rarr; Tebak Buta: {day_name}, {target_ts.strftime("%d %b %Y · %H:%M")}
             </div>
-            <div class="lg-brief-grid">
-                <div class="lg-brief-box">
-                    <div class="lg-brief-label">Aturan Ruang Isolasi (Pure Train-Only)</div>
-                    <p class="lg-brief-text">
-                        Mesin <strong>hanya boleh belajar dari {train_count_fmt} jam observasi Train (2010–2012)</strong>.
-                        Mesin tidak menerima data polusi maupun cuaca tahun 2013–2014 sedikit pun — hanya diberi
-                        informasi kalender waktu target (tanggal, hari, jam, dan musim).
-                    </p>
-                </div>
-                <div class="lg-brief-box is-purpose">
-                    <div class="lg-brief-label">Tujuan Uji Tebak Buta Ini</div>
-                    <p class="lg-brief-text">
-                        Menguji seberapa baik pola musiman dan siklus jam harian dari data Train (2010–2012) menebak
-                        polusi tahun 2014 secara buta, lalu membuka fakta aktual 2014 tepat setelah model menebak.
-                    </p>
-                </div>
+            <div class="lg-brief-notes">
+                <p>
+                    Model hanya menerima informasi kalender target (tanggal, hari, jam, dan musim) tanpa data
+                    polusi maupun cuaca tahun 2013–2014; fakta aktual 2014 dibuka setelah tebakan selesai.
+                </p>
             </div>
-            <div class="lg-weather-heading">Ringkasan Informasi yang Diterima Mesin (Tanpa Bocoran Test 2014)</div>
             <div class="lg-grid-shell">
-                <div class="lg-weather-strip">
+                <div class="lg-weather-strip is-compact">
                     <div class="lg-weather-item">
                         <div class="lg-weather-key">Tanggal Target</div>
                         <div class="lg-weather-val">{target_ts.strftime("%d %b %Y")}</div>
@@ -485,16 +459,6 @@ def _render_blind_isolation_briefing(target_ts: pd.Timestamp) -> None:
                         <div class="lg-weather-key">Musim di Beijing</div>
                         <div class="lg-weather-val">{season_name}</div>
                         <div class="lg-weather-sub">Bulan ke-{int(target_ts.month)}</div>
-                    </div>
-                    <div class="lg-weather-item">
-                        <div class="lg-weather-key">Akses Data Test 2014</div>
-                        <div class="lg-weather-val">0 Baris (Buta Total)</div>
-                        <div class="lg-weather-sub">Tanpa sensor &amp; cuaca 2014</div>
-                    </div>
-                    <div class="lg-weather-item">
-                        <div class="lg-weather-key">Fakta Aktual 2014</div>
-                        <div class="lg-weather-val">Terkunci</div>
-                        <div class="lg-weather-sub">Dibuka setelah klik tebak</div>
                     </div>
                 </div>
             </div>
@@ -512,7 +476,6 @@ def _render_result_verdict(result: dict[str, Any]) -> None:
     is_mod: bool = result["is_modified"]
     is_blind: bool = bool(result.get("is_blind", False))
     changed_params: list[tuple[str, str, str]] = result.get("changed_params", [])
-    scenario_tag: str = result.get("scenario_tag", "Uji Coba Ramal")
 
     avg_pred = sum(preds_map.values()) / len(preds_map)
     avg_badge = get_epa_badge_info(avg_pred)
@@ -590,8 +553,7 @@ def _render_result_verdict(result: dict[str, Any]) -> None:
 
         render_html_block(
             f"""
-            <section class="lg-verdict-card">
-                <div class="lg-eyebrow"><span class="lg-eyebrow-dot" aria-hidden="true"></span>KESIMPULAN UJI TEBAK BUTA · MURNI TRAIN (2010–2012)</div>
+            <section class="lg-verdict-section">
                 <div class="lg-verdict-grid">{tiles_html}</div>
                 <p class="lg-verdict-summary">{summary_html}</p>
             </section>
@@ -662,8 +624,7 @@ def _render_result_verdict(result: dict[str, Any]) -> None:
 
         render_html_block(
             f"""
-            <section class="lg-verdict-card">
-                <div class="lg-eyebrow"><span class="lg-eyebrow-dot" aria-hidden="true"></span>KESIMPULAN UJI KEJADIAN NYATA · {escape(scenario_tag.upper())}</div>
+            <section class="lg-verdict-section">
                 <div class="lg-verdict-grid">{tiles_html}</div>
                 <p class="lg-verdict-summary">{summary_html}</p>
             </section>
@@ -689,8 +650,7 @@ def _render_result_verdict(result: dict[str, Any]) -> None:
 
     render_html_block(
         f"""
-        <section class="lg-verdict-card">
-            <div class="lg-eyebrow"><span class="lg-eyebrow-dot" aria-hidden="true"></span>KESIMPULAN SIMULASI "BAGAIMANA JIKA?"</div>
+        <section class="lg-verdict-section">
             <div class="lg-verdict-grid">
                 <div class="lg-verdict-tile">
                     <div class="lg-verdict-tile-label">PM2.5 Awal Simulasi (1 Jam Lalu)</div>
@@ -720,18 +680,8 @@ def render_playground_page() -> None:
     clean_df = get_cleaned_dataset_df()
 
     render_page_header(
-        eyebrow="MODUL 03 · UJI COBA RAMAL INTERAKTIF",
-        title="Uji Coba Ramal Kualitas Udara (PM2.5)",
-        subtitle_html=(
-            "Uji langsung performa model AI lewat <strong>3 pilihan uji coba</strong>: ramalan 1 jam ke depan pada "
-            "kejadian nyata 2014, <strong>tebak buta murni Train (2010–2012) tanpa tahu data Test</strong>, atau "
-            "simulasi perubahan cuaca sendiri."
-        ),
-        meta_chips=[
-            "Langkah 1: Pilih Mode Uji",
-            "Langkah 2: Pilih Tanggal & Jam",
-            "Langkah 3: Jalankan & Bandingkan Fakta",
-        ],
+        title="Uji Coba Ramal",
+        subtitle="Kejadian nyata 2014, tebak buta, atau simulasi cuaca — ramal 1 jam ke depan.",
     )
 
     # Collapsible Plain-Language Glossary for First-Time Users
@@ -775,56 +725,13 @@ def render_playground_page() -> None:
     )
     is_blind_mode = selected_mode == MODE_BLIND_TRAIN
     is_whatif_mode = selected_mode == MODE_WHATIF
-    is_hist_mode = not is_blind_mode and not is_whatif_mode
 
-    hist_cls = "is-selected" if is_hist_mode else ""
-    blind_cls = "is-selected" if is_blind_mode else ""
-    whatif_cls = "is-selected" if is_whatif_mode else ""
-    hist_badge = '<span class="lg-mode-badge">Mode Aktif</span>' if is_hist_mode else ""
-    blind_badge = '<span class="lg-mode-badge">Mode Aktif</span>' if is_blind_mode else ""
-    whatif_badge = '<span class="lg-mode-badge">Mode Aktif</span>' if is_whatif_mode else ""
-
-    render_html_block(
-        f"""
-        <div class="lg-grid-shell">
-            <div class="lg-grid-3">
-                <article class="lg-mode-card {hist_cls}">
-                    <div class="lg-mode-card-head">
-                        <span class="lg-mode-kicker">MODE 1 · ROLLING 1-JAM</span>
-                        {hist_badge}
-                    </div>
-                    <h3>Uji Kejadian Nyata (Data 2014)</h3>
-                    <p>
-                        Model membaca sensor asli 24 jam terakhir sebelum jam target lalu meramal 1 jam berikutnya,
-                        mensimulasikan sistem peringatan dini real-time.
-                    </p>
-                </article>
-                <article class="lg-mode-card {blind_cls}">
-                    <div class="lg-mode-card-head">
-                        <span class="lg-mode-kicker">MODE 2 · ZERO TEST DATA</span>
-                        {blind_badge}
-                    </div>
-                    <h3>Uji Tebak Buta (Murni Train)</h3>
-                    <p>
-                        Mesin 100% buta terhadap data Test 2014 — hanya belajar dari Train (2010–2012). Pilih tanggal
-                        &amp; jam mana pun di 2014, lalu adu tebakan buta dengan fakta aktual.
-                    </p>
-                </article>
-                <article class="lg-mode-card {whatif_cls}">
-                    <div class="lg-mode-card-head">
-                        <span class="lg-mode-kicker">MODE 3 · EKSPERIMEN CUACA</span>
-                        {whatif_badge}
-                    </div>
-                    <h3>Simulasi "Bagaimana Jika?"</h3>
-                    <p>
-                        Gunakan resep 1-klik atau ubah sendiri angin, suhu, kelembapan, dan hujan 1 jam lalu untuk
-                        menguji reaksi model terhadap perubahan cuaca buatan.
-                    </p>
-                </article>
-            </div>
-        </div>
-        """
-    )
+    mode_captions = {
+        MODE_HISTORICAL: "Model membaca 24 jam sensor asli sebelum jam target, lalu meramal 1 jam berikutnya.",
+        MODE_BLIND_TRAIN: "Model hanya belajar dari Train 2010–2012 dan menebak jam 2014 tanpa data 2013–2014.",
+        MODE_WHATIF: "Ubah angin, suhu, kelembapan, atau hujan 1 jam lalu dan lihat respons model.",
+    }
+    st.caption(mode_captions.get(str(selected_mode), mode_captions[MODE_HISTORICAL]))
 
     # =========================================================================
     # BRANCH A: MODE 2 — PURE BLIND TRAIN-ONLY TEST (ZERO 2014 INPUT TO MODELS)
@@ -890,18 +797,9 @@ def render_playground_page() -> None:
                     "kalender murni (jam, hari, bulan, siklus tahunan) tanpa menyentuh 1 baris pun data 2013–2014."
                 ),
             )
-            render_html_block(
-                """
-                <div class="lg-callout" style="margin-block: 0.4rem 0.9rem;">
-                    <div class="lg-callout-label">Jaminan Nol Kebocoran Data Test</div>
-                    <p class="lg-callout-body">
-                        Saat tombol di bawah ditekan, mesin hanya menerima tanggal dan jam target tanpa membaca sensor
-                        maupun cuaca tahun 2014. Fakta aktual 2014 baru dibuka setelah semua tebakan selesai dihitung.
-                        (<em>TimesFM v3.0 Zero-Shot &amp; + Kovariat</em> tidak disertakan pada mode buta total karena
-                        arsitektur foundation model-nya membutuhkan deret konteks sensor terbaru).
-                    </p>
-                </div>
-                """
+            st.caption(
+                "Model hanya menerima tanggal dan jam target; fakta 2014 dibuka setelah tebakan selesai. "
+                "TimesFM tidak tersedia di mode ini karena membutuhkan deret sensor terbaru."
             )
             submitted_blind = st.form_submit_button(
                 "Jalankan Tebakan Buta & Buka Fakta Aktual 2014",
@@ -941,42 +839,10 @@ def render_playground_page() -> None:
             result.get("mode") != selected_mode or result.get("scenario_ts") != ts_key
         )
         if result is None or is_stale_context:
-            empty_title = (
-                "Tanggal atau Mode Baru Dipilih — Siap Menebak Secara Buta"
+            st.caption(
+                "Tanggal atau mode baru dipilih — tekan tombol di atas untuk menjalankan tebakan buta."
                 if is_stale_context
-                else "Siap Menguji Tebakan Buta (Murni Train 2010–2012)"
-            )
-            empty_desc = (
-                "Fakta aktual 2014 masih terkunci. Tekan tombol utama di atas agar model menebak tanggal dan jam "
-                "pilihan Anda secara buta, lalu lihat perbandingannya dengan fakta asli."
-            )
-            render_html_block(
-                f"""
-                <section class="lg-empty-state">
-                    <div class="lg-empty-icon" aria-hidden="true">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-                        </svg>
-                    </div>
-                    <h3>{escape(empty_title)}</h3>
-                    <p>{escape(empty_desc)}</p>
-                    <div class="lg-empty-steps">
-                        <div class="lg-empty-step">
-                            <div class="lg-empty-step-title">1. Pembukaan Fakta Aktual</div>
-                            <p class="lg-empty-step-desc">Bandingkan langsung tebakan buta model dengan pembacaan asli sensor 2014.</p>
-                        </div>
-                        <div class="lg-empty-step">
-                            <div class="lg-empty-step-title">2. Grafik Sehari Penuh (24 Jam)</div>
-                            <p class="lg-empty-step-desc">Lihat kurva tebakan buta sepanjang 00:00–23:00 melawan realita sepanjang hari itu.</p>
-                        </div>
-                        <div class="lg-empty-step">
-                            <div class="lg-empty-step-title">3. Skor Jam Target &amp; MAE Harian</div>
-                            <p class="lg-empty-step-desc">Tinjau ketepatan tepat di jam pilihan Anda sekaligus rata-rata error 24 jam.</p>
-                        </div>
-                    </div>
-                </section>
-                """
+                else "Fakta aktual 2014 masih terkunci — tekan tombol di atas untuk melihat tebakan buta dan perbandingannya."
             )
             return
 
@@ -1008,6 +874,7 @@ def render_playground_page() -> None:
         render_section_header(
             title="Rincian Tebakan Buta Per Model & Status US EPA",
             subtitle="Setiap kartu membandingkan tebakan buta model (murni Train) terhadap fakta aktual jam target.",
+            level=3,
         )
         items = list(preds_map.items())
         ref_actual = actual_val if is_obs else None
@@ -1043,6 +910,7 @@ def render_playground_page() -> None:
         render_section_header(
             title="Tabel Ringkasan Tebakan Buta vs Fakta Aktual 2014",
             subtitle="Diurutkan dari error jam target terkecil; kolom MAE Seharian menunjukkan rata-rata error sepanjang 24 jam tanggal terpilih.",
+            level=3,
         )
         sum_df = pd.DataFrame(summary_rows)
         if "Error Jam Target" in sum_df.columns and len(sum_df) > 1:
@@ -1050,14 +918,7 @@ def render_playground_page() -> None:
         st.dataframe(sum_df, width="stretch", hide_index=True)
 
         active_models_str = ", ".join(sorted(get_loaded_models())) or "Tidak ada"
-        render_telemetry_bar(
-            [
-                ("Mode Eksekusi", "Uji Tebak Buta (Murni Train 2010–2012)"),
-                ("Data Test Dilihat Mesin", "0 Baris (100% Terisolasi)"),
-                ("Waktu Proses", f"{result['elapsed_ms']:.1f} ms"),
-                ("Model Aktif di RAM", active_models_str),
-            ]
-        )
+        st.caption(f"Waktu proses {result['elapsed_ms']:.1f} ms · Model di RAM: {active_models_str}")
         return
 
     # =========================================================================
@@ -1089,9 +950,9 @@ def render_playground_page() -> None:
     prefill = dict(defaults)
     if is_whatif_mode:
         render_section_header(
-            eyebrow="RESEP EKSPERIMEN CEPAT (OPSIONAL)",
             title="Coba Perubahan Cuaca 1-Klik atau Atur Manual di Bawah",
             subtitle="Klik salah satu resep untuk langsung mengisi slider di bawah secara otomatis, lalu sesuaikan seperlunya.",
+            level=3,
         )
         chosen_recipe_label = st.pills(
             "Resep Eksperimen Cuaca",
@@ -1103,10 +964,7 @@ def render_playground_page() -> None:
         if chosen_recipe_label in RECIPES_BY_LABEL:
             active_recipe = RECIPES_BY_LABEL[chosen_recipe_label]
         prefill = _apply_whatif_recipe(defaults, active_recipe.slug)
-        render_callout_card(
-            label=f"Maksud Eksperimen: {active_recipe.label}",
-            body_html=escape(active_recipe.explanation),
-        )
+        st.caption(f"{active_recipe.label}: {active_recipe.explanation}")
 
     # Step 3: Explicit Form
     render_section_header(
@@ -1143,18 +1001,7 @@ def render_playground_page() -> None:
         use_live_tfm = False
 
         if not is_whatif_mode:
-            render_html_block(
-                """
-                <div class="lg-callout" style="margin-block: 0.4rem 0.9rem;">
-                    <div class="lg-callout-label">Mode Uji Kejadian Nyata (Rolling 1-Jam) Aktif</div>
-                    <p class="lg-callout-body">
-                        Seluruh parameter cuaca otomatis memakai pembacaan sensor asli 24 jam sebelum jam target.
-                        Ingin mengetes model yang <strong>sama sekali tidak tahu data 2014</strong>? Pilih
-                        <strong>Uji Tebak Buta (Murni Train 2010–2012)</strong> di Langkah 01.
-                    </p>
-                </div>
-                """
-            )
+            st.caption("Parameter cuaca memakai pembacaan sensor asli 24 jam sebelum jam target.")
             submit_label = "Jalankan Prediksi & Bandingkan dengan Fakta"
         else:
             render_html_block('<div class="lg-form-group-title">A. Polusi Awal &amp; Kondisi Angin (1 Jam Lalu)</div>')
@@ -1350,42 +1197,10 @@ def render_playground_page() -> None:
         result.get("mode") != selected_mode or result.get("scenario_ts") != ts_key
     )
     if result is None or is_stale_context:
-        empty_title = (
-            "Mode atau Skenario Baru Dipilih — Siap Dijalankan" if is_stale_context else "Siap Memulai Uji Coba Ramal"
-        )
-        empty_desc = (
-            "Hasil sebelumnya disembunyikan agar tidak tertukar dengan pilihan mode atau skenario baru. "
-            "Tekan tombol utama di atas untuk menghitung prediksi terbaru."
+        st.caption(
+            "Mode atau skenario baru dipilih — tekan tombol di atas untuk menghitung prediksi terbaru."
             if is_stale_context
-            else "Tekan tombol utama di atas untuk memuat model pilihan Anda secara efisien ke RAM dan melihat hasil lengkapnya di bawah ini."
-        )
-        render_html_block(
-            f"""
-            <section class="lg-empty-state">
-                <div class="lg-empty-icon" aria-hidden="true">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-                    </svg>
-                </div>
-                <h3>{escape(empty_title)}</h3>
-                <p>{escape(empty_desc)}</p>
-                <div class="lg-empty-steps">
-                    <div class="lg-empty-step">
-                        <div class="lg-empty-step-title">1. Ringkasan Kesimpulan</div>
-                        <p class="lg-empty-step-desc">Langsung tahu model mana paling dekat dengan fakta atau dampak perubahan cuaca Anda.</p>
-                    </div>
-                    <div class="lg-empty-step">
-                        <div class="lg-empty-step-title">2. Grafik Lintasan 24 Jam</div>
-                        <p class="lg-empty-step-desc">Visualisasi histori 24 jam terakhir tersambung ke proyeksi jam target dan zona EPA.</p>
-                    </div>
-                    <div class="lg-empty-step">
-                        <div class="lg-empty-step-title">3. Status &amp; Saran Kesehatan</div>
-                        <p class="lg-empty-step-desc">Terjemahan otomatis angka PM2.5 ke 6 kategori US EPA beserta rekomendasi mitigasi.</p>
-                    </div>
-                </div>
-            </section>
-            """
+            else "Tekan tombol di atas untuk menjalankan prediksi dan melihat hasil lengkapnya."
         )
         return
 
@@ -1404,14 +1219,7 @@ def render_playground_page() -> None:
     )
 
     if requested_whatif and not is_mod:
-        render_callout_card(
-            label="Catatan Simulasi",
-            body_html=(
-                "Anda berada di mode Simulasi 'Bagaimana Jika?', namun belum ada parameter cuaca yang diubah dari "
-                "pembacaan sensor asli. Hasil di bawah ditampilkan sebagai uji kejadian nyata; klik salah satu "
-                "<strong>Resep Eksperimen Cepat</strong> atau geser slider di Langkah 03 untuk melihat dampak perubahan cuaca."
-            ),
-        )
+        st.warning("Belum ada parameter cuaca yang diubah — hasil ditampilkan sebagai uji kejadian nyata.")
 
     # 1. Plain-Language Executive Verdict Banner
     _render_result_verdict(result)
@@ -1441,6 +1249,7 @@ def render_playground_page() -> None:
     render_section_header(
         title="Rincian Per Model, Status US EPA, & Saran Kesehatan",
         subtitle="Setiap kartu menerjemahkan angka prediksi menjadi status keselamatan udara dan langkah perlindungan praktis.",
+        level=3,
     )
     items = list(preds_map.items())
     ref_actual = actual_val if (not is_mod and is_obs) else None
@@ -1486,6 +1295,7 @@ def render_playground_page() -> None:
             if (not is_mod and is_obs)
             else "Membandingkan respons masing-masing model terhadap simulasi cuaca yang Anda atur."
         ),
+        level=3,
     )
     sum_df = pd.DataFrame(summary_rows)
     if "Error" in sum_df.columns and len(sum_df) > 1:
@@ -1495,10 +1305,4 @@ def render_playground_page() -> None:
     # Compact Technical Telemetry Footer
     mode_label = "Simulasi 'Bagaimana Jika?' (Dimodifikasi)" if is_mod else "Uji Kejadian Nyata (Rolling 1-Jam)"
     active_models_str = ", ".join(sorted(get_loaded_models())) or "Tidak ada"
-    render_telemetry_bar(
-        [
-            ("Mode Eksekusi", mode_label),
-            ("Waktu Proses", f"{result['elapsed_ms']:.1f} ms"),
-            ("Model Aktif di RAM", active_models_str),
-        ]
-    )
+    st.caption(f"Mode: {mode_label} · Waktu proses {result['elapsed_ms']:.1f} ms · Model di RAM: {active_models_str}")
