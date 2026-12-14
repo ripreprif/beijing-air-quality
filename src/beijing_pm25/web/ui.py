@@ -1426,6 +1426,243 @@ def inject_custom_css() -> None:
             font-variant-numeric: tabular-nums;
         }
 
+        /* Glossary Grouped Category Tables (Full Text Wrapping, Zero Truncation) */
+        .lg-glossary-wrap {
+            container-type: inline-size;
+            inline-size: 100%;
+            overflow-x: auto;
+            background: rgba(255, 255, 255, 0.80);
+            border: 1px solid var(--lg-card-border);
+            border-radius: var(--lg-radius-card);
+            box-shadow: var(--lg-shadow-sm);
+            margin-block-end: 1.45rem;
+        }
+
+        div[data-testid="stMarkdownContainer"] table.lg-glossary-table,
+        .stMarkdown table.lg-glossary-table,
+        table.lg-glossary-table {
+            inline-size: 100% !important;
+            border-collapse: separate !important;
+            border-spacing: 0 !important;
+            table-layout: fixed;
+            margin: 0 !important;
+            border: none !important;
+            background: transparent;
+            --label-ctx: "Kepanjangan / Konteks";
+            --label-def: "Maksud / Pengertian";
+            --label-role: "Peran di Proyek";
+        }
+
+        table.lg-glossary-table col.lg-gl-col-term {
+            inline-size: 19%;
+        }
+
+        table.lg-glossary-table col.lg-gl-col-ctx {
+            inline-size: 19%;
+        }
+
+        table.lg-glossary-table col.lg-gl-col-def {
+            inline-size: 31%;
+        }
+
+        table.lg-glossary-table col.lg-gl-col-role {
+            inline-size: 31%;
+        }
+
+        table.lg-glossary-table th,
+        table.lg-glossary-table td {
+            border: none !important;
+            text-align: start;
+            vertical-align: top;
+            white-space: normal;
+            overflow-wrap: break-word;
+            word-break: normal;
+        }
+
+        table.lg-glossary-table thead tr.lg-glossary-cat-row th {
+            padding: 0.85rem 1rem !important;
+            background: linear-gradient(135deg var(--in-oklab), rgba(15, 118, 110, 0.13) 0%, rgba(14, 165, 233, 0.09) 100%);
+            border-block-end: 1px solid rgba(15, 118, 110, 0.20) !important;
+        }
+
+        .lg-glossary-cat-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+        }
+
+        .lg-glossary-cat-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-inline-size: 0;
+        }
+
+        .lg-glossary-cat-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-inline-size: 1.75rem;
+            block-size: 1.55rem;
+            padding-inline: 0.42rem;
+            border-radius: 0.42rem;
+            background: var(--lg-accent);
+            color: #ffffff;
+            font-size: 0.75rem;
+            font-weight: 750;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.02em;
+            flex-shrink: 0;
+        }
+
+        .lg-glossary-cat-title {
+            font-size: 1rem;
+            font-weight: 740;
+            color: var(--lg-ink);
+            letter-spacing: -0.015em;
+            line-height: 1.3;
+        }
+
+        .lg-glossary-cat-count {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.18rem 0.65rem;
+            border-radius: var(--lg-radius-pill);
+            background: rgba(255, 255, 255, 0.86);
+            border: 1px solid rgba(15, 118, 110, 0.24);
+            color: var(--lg-accent-deep);
+            font-size: 0.76rem;
+            font-weight: 680;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        table.lg-glossary-table thead tr.lg-glossary-head-row th {
+            padding: 0.65rem 1rem !important;
+            background: rgba(241, 246, 252, 0.92);
+            color: var(--lg-ink-muted);
+            font-size: 0.76rem;
+            font-weight: 730;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            border-block-end: 1px solid rgba(15, 23, 42, 0.10) !important;
+        }
+
+        table.lg-glossary-table tbody tr {
+            background: rgba(255, 255, 255, 0.72);
+            transition: background-color 130ms ease-out;
+        }
+
+        table.lg-glossary-table tbody tr:nth-child(even) {
+            background: rgba(244, 248, 253, 0.66);
+        }
+
+        table.lg-glossary-table tbody tr:hover {
+            background: rgba(15, 118, 110, 0.06);
+        }
+
+        table.lg-glossary-table tbody th,
+        table.lg-glossary-table tbody td {
+            padding: 0.85rem 1rem !important;
+            font-size: 0.92rem;
+            line-height: 1.6;
+            border-block-end: 1px solid rgba(15, 23, 42, 0.07) !important;
+        }
+
+        table.lg-glossary-table tbody tr:last-child th,
+        table.lg-glossary-table tbody tr:last-child td {
+            border-block-end: none !important;
+        }
+
+        table.lg-glossary-table tbody th.lg-gl-term {
+            font-weight: 700;
+            color: var(--lg-ink);
+            letter-spacing: -0.01em;
+        }
+
+        table.lg-glossary-table tbody td.lg-gl-ctx {
+            color: var(--lg-ink-muted);
+            font-size: 0.88rem;
+            font-weight: 560;
+        }
+
+        table.lg-glossary-table tbody td.lg-gl-def,
+        table.lg-glossary-table tbody td.lg-gl-role {
+            color: var(--lg-ink-secondary);
+            text-wrap: pretty;
+        }
+
+        .lg-gl-mark {
+            background: rgba(234, 179, 8, 0.32);
+            color: var(--lg-ink);
+            padding: 0.04rem 0.22rem;
+            border-radius: 0.24rem;
+        }
+
+        @container (width < 760px) {
+            table.lg-glossary-table,
+            table.lg-glossary-table thead,
+            table.lg-glossary-table tbody,
+            table.lg-glossary-table tr,
+            table.lg-glossary-table th,
+            table.lg-glossary-table td {
+                display: block;
+                inline-size: 100%;
+            }
+
+            table.lg-glossary-table colgroup,
+            table.lg-glossary-table thead tr.lg-glossary-head-row {
+                display: none;
+            }
+
+            table.lg-glossary-table tbody tr {
+                padding: 0.75rem 0.95rem 0.85rem;
+                border-block-end: 1px solid rgba(15, 23, 42, 0.10);
+            }
+
+            table.lg-glossary-table tbody tr:last-child {
+                border-block-end: none;
+            }
+
+            table.lg-glossary-table tbody th.lg-gl-term,
+            table.lg-glossary-table tbody td {
+                padding: 0.28rem 0 !important;
+                border-block-end: none !important;
+            }
+
+            table.lg-glossary-table tbody th.lg-gl-term {
+                font-size: 0.98rem;
+                padding-block-end: 0.4rem !important;
+                margin-block-end: 0.25rem;
+                border-block-end: 1px solid rgba(15, 23, 42, 0.07) !important;
+            }
+
+            table.lg-glossary-table tbody td::before {
+                display: block;
+                font-size: 0.72rem;
+                font-weight: 720;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+                color: var(--lg-accent-deep);
+                margin-block-end: 0.12rem;
+            }
+
+            table.lg-glossary-table tbody td.lg-gl-ctx::before {
+                content: var(--label-ctx);
+            }
+
+            table.lg-glossary-table tbody td.lg-gl-def::before {
+                content: var(--label-def);
+            }
+
+            table.lg-glossary-table tbody td.lg-gl-role::before {
+                content: var(--label-role);
+            }
+        }
+
         /* Touch-friendly target boost */
         @media (pointer: coarse) {
             button[data-testid^="stBaseButton-"],
@@ -1485,6 +1722,7 @@ def inject_custom_css() -> None:
             .lg-weather-item,
             .lg-verdict-tile,
             .lg-ram-panel,
+            .lg-glossary-wrap,
             div[data-testid="stMetric"],
             div[data-testid="stForm"],
             div[data-testid="stPlotlyChart"],
