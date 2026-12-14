@@ -6,7 +6,7 @@ from pathlib import Path
 
 import streamlit as st
 
-IQAIR_GUIDE_IMAGE_PATH: Path = Path(__file__).resolve().parent / "assets" / "iqair_us_china_pm25_guide.jpg"
+IQAIR_GUIDE_IMAGE_PATH: Path = Path(__file__).resolve().parent / "assets" / "iqair_us_china_pm25_guide.png"
 
 
 @dataclass(frozen=True)
