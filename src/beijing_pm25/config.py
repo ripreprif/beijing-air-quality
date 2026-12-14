@@ -29,6 +29,8 @@ class PathsConfig(BaseModel):
     best_model_bundle_joblib: Path = Path("artifacts/best_sklearn_early_warning_bundle.joblib")
     timesfm_val_cache: Path = Path("artifacts/timesfm3_univariate_ctx512_val2013.parquet")
     timesfm_test_cache: Path = Path("artifacts/timesfm3_univariate_ctx512_test2014.parquet")
+    timesfm_cov_val_cache: Path = Path("artifacts/timesfm3_covariates_best_val2013.parquet")
+    timesfm_cov_test_cache: Path = Path("artifacts/timesfm3_covariates_best_test2014.parquet")
 
 
 class SplitConfig(BaseModel):

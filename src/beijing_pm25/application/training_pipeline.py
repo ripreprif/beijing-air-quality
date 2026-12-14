@@ -85,14 +85,19 @@ class TrainingOrchestrator:
 
         t0 = time.perf_counter()
         chunk_size = 512
+        po_covs = queries.past_only_covariates
+        pf_covs = queries.past_future_covariates
         for start in range(0, n_total, chunk_size):
             stop = min(start + chunk_size, n_total)
             batch_outputs = list(
                 forecaster.predict_batch(
                     contexts=queries.contexts[start:stop],
                     horizon=self._cfg.splits.horizon_hours,
+                    past_only_covariates=po_covs[start:stop] if po_covs is not None else None,
+                    past_future_covariates=pf_covs[start:stop] if pf_covs is not None else None,
                     return_quantiles=True,
                     make_positive=True,
+                    use_znorm=True,
                 )
             )
             for offset, out in enumerate(batch_outputs):
@@ -251,6 +256,7 @@ class TrainingOrchestrator:
                 )
 
             timesfm_test_df: pd.DataFrame | None = None
+            timesfm_cov_test_df: pd.DataFrame | None = None
             if include_timesfm:
                 panel = build_timesfm_causal_panel(
                     pd.concat([tr_imp, va_imp, te_imp], axis=0),
@@ -304,6 +310,42 @@ class TrainingOrchestrator:
                     infer_test_seconds=tfm_sec,
                 )
 
+                cov_val_cache = self._cfg.paths.timesfm_cov_val_cache
+                cov_test_cache = self._cfg.paths.timesfm_cov_test_cache
+                if cov_val_cache.exists() and cov_test_cache.exists():
+                    tfm_cov_val_df = self._artifact_repo.load_parquet(cov_val_cache)
+                    timesfm_cov_test_df = self._artifact_repo.load_parquet(cov_test_cache)
+                    cov_sec = (
+                        float(timesfm_cov_test_df["inference_seconds"].iloc[0])
+                        if "inference_seconds" in timesfm_cov_test_df.columns
+                        else 0.0
+                    )
+                    tfm_cov_name = "TimesFM v3.0 (+ Kovariat)"
+                    val_preds[tfm_cov_name] = tfm_cov_val_df["y_pred"].to_numpy(dtype=np.float32)
+                    test_preds[tfm_cov_name] = timesfm_cov_test_df["y_pred"].to_numpy(dtype=np.float32)
+                    timings[tfm_cov_name] = {"Train (s)": 0.0, "Infer Test (s)": round(cov_sec, 1)}
+
+                    cov_vm = compute_forecast_metrics(
+                        val_pkg.y_raw, val_preds[tfm_cov_name], val_pkg.is_observed, val_pkg.y_naive_raw, thresh
+                    )
+                    cov_tm = compute_forecast_metrics(
+                        test_pkg.y_raw, test_preds[tfm_cov_name], test_pkg.is_observed, test_pkg.y_naive_raw, thresh
+                    )
+                    self._tracking.log_model_run(
+                        run_name="07_TimesFM_v3.0_Covariates_cov16_ctx512",
+                        params={
+                            "model_id": self._cfg.models.timesfm.model_id,
+                            "mode": "zero_shot_covariates",
+                            "context_len": self._cfg.models.timesfm.context_len,
+                            "past_only_covs": len(self._cfg.features.timesfm_past_only_cov_cols),
+                            "past_future_covs": len(self._cfg.features.timesfm_past_future_cov_cols),
+                        },
+                        val_metrics=cov_vm,
+                        test_metrics=cov_tm,
+                        train_seconds=0.0,
+                        infer_test_seconds=cov_sec,
+                    )
+
             tr_all_mask = np.ones(len(y_train_raw), dtype=bool)
             rows: list[dict[str, float | str]] = []
             for name in test_preds:
@@ -349,6 +391,9 @@ class TrainingOrchestrator:
             if timesfm_test_df is not None and "q10" in timesfm_test_df.columns:
                 export_cols["timesfm_q10"] = timesfm_test_df["q10"].to_numpy()
                 export_cols["timesfm_q90"] = timesfm_test_df["q90"].to_numpy()
+            if timesfm_cov_test_df is not None and "q10" in timesfm_cov_test_df.columns:
+                export_cols["timesfm_cov_q10"] = timesfm_cov_test_df["q10"].to_numpy()
+                export_cols["timesfm_cov_q90"] = timesfm_cov_test_df["q90"].to_numpy()
             export_df = pd.DataFrame(export_cols, index=test_pkg.timestamps)
             self._artifact_repo.save_parquet(export_df, self._cfg.paths.test_predictions_parquet)
 
