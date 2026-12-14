@@ -258,6 +258,7 @@ def inject_custom_css() -> None:
         body,
         [data-testid="stAppViewContainer"] {
             font-family: var(--lg-font-sans);
+            font-size: 1rem;
             color: var(--lg-ink);
             line-height: 1.55;
         }
@@ -287,7 +288,7 @@ def inject_custom_css() -> None:
             max-width: 1380px;
         }
 
-        /* Typography Hierarchy */
+        /* Typography Hierarchy & Scoped Prose Measure */
         .stMarkdown h1,
         .stMarkdown h2,
         .stMarkdown h3,
@@ -300,9 +301,37 @@ def inject_custom_css() -> None:
             text-wrap: balance;
         }
 
+        div[data-testid="stMarkdown"] p,
+        div[data-testid="stMarkdown"] li {
+            font-size: 1rem;
+            line-height: 1.55;
+            max-width: 70ch;
+            text-wrap: pretty;
+            overflow-wrap: break-word;
+        }
+
+        div[data-testid="stCaptionContainer"] p {
+            font-size: 0.875rem !important;
+            line-height: 1.48 !important;
+            color: var(--lg-ink-muted);
+            max-width: 70ch;
+        }
+
+        div[data-testid="stDataFrame"],
+        div[data-testid="stTable"],
+        .stMarkdown table,
+        .stMarkdown th,
+        .stMarkdown td {
+            font-variant-numeric: tabular-nums;
+        }
+
         .lg-step-card p,
         .lg-section-sub,
-        .lg-nav-item p {
+        .lg-spec-body,
+        .lg-brief-notes p,
+        .lg-verdict-summary,
+        .lg-epa-advisory-text {
+            max-width: 70ch;
             text-wrap: pretty;
             overflow-wrap: break-word;
         }
@@ -529,7 +558,7 @@ def inject_custom_css() -> None:
         div[data-testid="stMetricValue"],
         div[data-testid="stMetricValue"] > div,
         div[data-testid="stMetricValue"] * {
-            font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.5rem) !important;
+            font-size: clamp(1.25rem, 1.1rem + 0.45vw, 1.5rem) !important;
             font-weight: 700 !important;
             color: var(--lg-ink) !important;
             font-variant-numeric: tabular-nums;
@@ -538,7 +567,7 @@ def inject_custom_css() -> None:
             overflow: visible !important;
             text-overflow: clip !important;
             overflow-wrap: break-word !important;
-            line-height: 1.22 !important;
+            line-height: 1.2 !important;
         }
 
         div[data-testid="stMetricDelta"],
@@ -563,7 +592,7 @@ def inject_custom_css() -> None:
         }
 
         .lg-page-header h1 {
-            font-size: clamp(1.5rem, 1.25rem + 0.8vw, 1.75rem) !important;
+            font-size: clamp(1.5rem, 1.35rem + 0.55vw, 1.75rem) !important;
             font-weight: 760 !important;
             line-height: 1.2 !important;
             margin: 0 0 0.3rem 0 !important;
@@ -571,8 +600,8 @@ def inject_custom_css() -> None:
 
         .lg-page-header p {
             color: var(--lg-ink-muted);
-            font-size: 0.92rem;
-            line-height: 1.48;
+            font-size: 0.875rem;
+            line-height: 1.5;
             max-width: 70ch;
             margin: 0;
         }
@@ -611,11 +640,12 @@ def inject_custom_css() -> None:
         }
 
         .lg-section-sub {
-            font-size: 0.88rem;
+            font-size: 0.875rem;
             color: var(--lg-ink-muted);
+            line-height: 1.5;
             margin-block-start: 0.25rem;
             margin-block-end: 0;
-            max-width: 74ch;
+            max-width: 70ch;
         }
 
         /* Container-Query Responsive Grids */
@@ -695,9 +725,9 @@ def inject_custom_css() -> None:
         }
 
         .lg-step-card p {
-            font-size: 0.88rem;
+            font-size: 1rem;
             color: var(--lg-ink-secondary);
-            line-height: 1.56;
+            line-height: 1.55;
             margin: 0;
         }
 
@@ -931,9 +961,9 @@ def inject_custom_css() -> None:
         }
 
         .lg-epa-advisory-text {
-            font-size: 0.86rem;
+            font-size: 1rem;
             color: var(--lg-ink-secondary);
-            line-height: 1.48;
+            line-height: 1.55;
             margin: 0;
         }
 
@@ -977,29 +1007,9 @@ def inject_custom_css() -> None:
         }
 
         .lg-spec-body {
-            font-size: 0.88rem;
+            font-size: 1rem;
             color: var(--lg-ink-secondary);
-            line-height: 1.54;
-            margin: 0;
-        }
-
-        /* Flattened Navigation Item (Home) */
-        .lg-nav-item {
-            border-block-start: 1px solid var(--lg-card-border);
-            padding: 0.75rem 0 0.65rem;
-        }
-
-        .lg-nav-item h3 {
-            font-size: 1rem !important;
-            font-weight: 720 !important;
-            margin: 0 0 0.35rem 0 !important;
-            color: var(--lg-ink);
-        }
-
-        .lg-nav-item p {
-            font-size: 0.88rem;
-            color: var(--lg-ink-secondary);
-            line-height: 1.5;
+            line-height: 1.55;
             margin: 0;
         }
 
@@ -1256,7 +1266,7 @@ def inject_custom_css() -> None:
         }
 
         .lg-brief-meta {
-            font-size: 0.82rem;
+            font-size: 0.875rem;
             color: var(--lg-ink-muted);
             font-variant-numeric: tabular-nums;
             margin-block-end: 0.45rem;
@@ -1270,9 +1280,9 @@ def inject_custom_css() -> None:
         }
 
         .lg-brief-notes p {
-            font-size: 0.9rem;
+            font-size: 1rem;
             color: var(--lg-ink-secondary);
-            line-height: 1.52;
+            line-height: 1.55;
             margin: 0;
         }
 
@@ -1330,9 +1340,10 @@ def inject_custom_css() -> None:
         }
 
         .lg-weather-sub {
-            font-size: 0.75rem;
+            font-size: 0.8rem;
             color: var(--lg-ink-muted);
-            line-height: 1.35;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.38;
             margin-block-start: 0.16rem;
         }
 
@@ -1373,26 +1384,26 @@ def inject_custom_css() -> None:
         }
 
         .lg-verdict-tile-val {
-            font-size: clamp(1.15rem, 1rem + 0.45vw, 1.4rem);
+            font-size: clamp(1.2rem, 1.05rem + 0.45vw, 1.45rem);
             font-weight: 700;
             color: var(--lg-ink);
             font-variant-numeric: tabular-nums;
-            line-height: 1.24;
+            line-height: 1.22;
         }
 
         .lg-verdict-tile-sub {
-            font-size: 0.76rem;
+            font-size: 0.8rem;
             color: var(--lg-ink-muted);
+            font-variant-numeric: tabular-nums;
             margin-block-start: 0.2rem;
             line-height: 1.38;
         }
 
         .lg-verdict-summary {
-            font-size: 0.92rem;
+            font-size: 1rem;
             color: var(--lg-ink);
-            line-height: 1.56;
+            line-height: 1.55;
             margin: 0;
-            text-wrap: pretty;
         }
 
         .lg-diff-row {

@@ -5,6 +5,7 @@ from html import escape
 import streamlit as st
 
 from beijing_pm25.web.pages.data_overview import render_data_overview_page
+from beijing_pm25.web.pages.glossary import render_glossary_page
 from beijing_pm25.web.pages.home import render_home_page
 from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page
 from beijing_pm25.web.pages.playground import render_playground_page
@@ -77,7 +78,7 @@ def _render_sidebar_memory_panel() -> None:
 
 
 def run_app() -> None:
-    """Configures wide layout, navigation across 4 pages, and executes the active page."""
+    """Configures wide layout, navigation across 5 pages, and executes the active page."""
     st.set_page_config(
         page_title="Prediksi Kualitas Udara Beijing (PM2.5)",
         page_icon=":material/air:",
@@ -111,14 +112,24 @@ def run_app() -> None:
         icon=":material/tune:",
         url_path="forecasting-playground",
     )
+    page_glossary = st.Page(
+        render_glossary_page,
+        title="Glosarium",
+        icon=":material/menu_book:",
+        url_path="glosarium",
+    )
 
     st.session_state["_nav_pages"] = {
         "beranda": page_home,
         "data-eda": page_data,
         "models-benchmark": page_bench,
         "forecasting-playground": page_playground,
+        "glosarium": page_glossary,
     }
 
-    nav = st.navigation([page_home, page_data, page_bench, page_playground], position="sidebar")
+    nav = st.navigation(
+        [page_home, page_data, page_bench, page_playground, page_glossary],
+        position="sidebar",
+    )
     nav.run()
     _render_sidebar_memory_panel()

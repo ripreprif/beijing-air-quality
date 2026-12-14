@@ -9,7 +9,6 @@ from beijing_pm25.web.state import (
 )
 from beijing_pm25.web.ui import (
     render_air_quality_guide_image,
-    render_html_block,
     render_page_header,
     render_section_header,
     render_step_cards,
@@ -125,49 +124,12 @@ def render_home_page() -> None:
     )
     render_air_quality_guide_image()
 
-    # Row 5: Interactive Navigation Guide
-    render_section_header(
-        title="Panduan Menu Navigasi",
-        subtitle="Pilih modul yang ingin Anda telusuri secara langsung dari ringkasan di bawah atau melalui bilah samping.",
-    )
-    nav_pages = st.session_state.get("_nav_pages", {})
-    nav_items = [
-        (
-            "Penjelasan Data & Eksplorasi",
-            "Sumber dataset Beijing, kamus 19 fitur cuaca dan 456 lag, protokol anti-leakage, serta grafik EDA interaktif.",
-            "data-eda",
-            "Buka Penjelasan Data & EDA",
-        ),
-        (
-            "Tentang Model & Evaluasi",
-            "Cara kerja 7 model, tabel komparasi metrik dengan sorotan terbaik, dan kurva Aktual vs Prediksi pada episode 2014.",
-            "models-benchmark",
-            "Buka Model & Evaluasi",
-        ),
-        (
-            "Uji Coba Ramal (Playground)",
-            "Uji skenario historis 2014, tebak buta murni Train, atau simulasi cuaca What-If beserta status peringatan US EPA.",
-            "forecasting-playground",
-            "Buka Uji Coba Ramal",
-        ),
-    ]
-
-    cols = st.columns(3)
-    for col, (title, desc, page_key, btn_label) in zip(cols, nav_items, strict=False):
-        with col:
-            render_html_block(
-                f"""
-                <div class="lg-nav-item">
-                    <h3>{title}</h3>
-                    <p>{desc}</p>
-                </div>
-                """
-            )
-            target_page = nav_pages.get(page_key)
-            if target_page is not None:
-                st.page_link(
-                    target_page,
-                    label=btn_label,
-                    icon=":material/arrow_forward:",
-                    width="stretch",
-                )
+    # Row 5: Single Glossary Reference Link
+    glossary_page = st.session_state.get("_nav_pages", {}).get("glosarium")
+    if glossary_page is not None:
+        st.caption("Butuh penjelasan istilah teknis, fitur cuaca, model, atau metrik evaluasi?")
+        st.page_link(
+            glossary_page,
+            label="Buka Glosarium",
+            icon=":material/menu_book:",
+        )
