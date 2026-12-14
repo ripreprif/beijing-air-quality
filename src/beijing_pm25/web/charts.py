@@ -9,7 +9,27 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from beijing_pm25.web.state import BLIND_MODEL_COLORS, MODEL_COLORS
+from beijing_pm25.web.state import (
+    BLIND_MODEL_COLORS,
+    MODEL_COLORS,
+    TIMESFM_COV_MODEL,
+    TIMESFM_ZERO_SHOT_MODEL,
+)
+
+_TIMESFM_PI_META: dict[str, tuple[str, str, str, str]] = {
+    TIMESFM_COV_MODEL: (
+        "timesfm_cov_q10",
+        "timesfm_cov_q90",
+        "rgba(79, 70, 229, 0.14)",
+        "Pita P10–P90 TimesFM (+ Kovariat)",
+    ),
+    TIMESFM_ZERO_SHOT_MODEL: (
+        "timesfm_q10",
+        "timesfm_q90",
+        "rgba(5, 150, 105, 0.15)",
+        "Pita P10–P90 TimesFM (Zero-Shot)",
+    ),
+}
 
 GLASS_GRID_COLOR = "rgba(15, 23, 42, 0.075)"
 GLASS_AXIS_LINE = "rgba(15, 23, 42, 0.14)"
@@ -387,38 +407,35 @@ def plot_actual_vs_predicted_curves(
             col_name = f"pred_{model_name}"
             if col_name not in sub_df.columns:
                 continue
-            if (
-                show_timesfm_pi
-                and model_name == "TimesFM v3.0 (Zero-Shot)"
-                and "timesfm_q10" in sub_df.columns
-                and "timesfm_q90" in sub_df.columns
-            ):
-                fig.add_trace(
-                    go.Scatter(
-                        x=sub_df.index,
-                        y=sub_df["timesfm_q90"],
-                        mode="lines",
-                        line={"width": 0},
-                        showlegend=False,
-                        hoverinfo="skip",
-                    ),
-                    row=idx,
-                    col=1,
-                )
-                fig.add_trace(
-                    go.Scatter(
-                        x=sub_df.index,
-                        y=sub_df["timesfm_q10"],
-                        mode="lines",
-                        line={"width": 0},
-                        fill="tonexty",
-                        fillcolor="rgba(5, 150, 105, 0.16)",
-                        name="TimesFM P10–P90",
-                        hovertemplate="P10–P90 Band<extra></extra>",
-                    ),
-                    row=idx,
-                    col=1,
-                )
+            if show_timesfm_pi and model_name in _TIMESFM_PI_META:
+                q10_col, q90_col, fill_rgba, pi_label = _TIMESFM_PI_META[model_name]
+                if q10_col in sub_df.columns and q90_col in sub_df.columns:
+                    fig.add_trace(
+                        go.Scatter(
+                            x=sub_df.index,
+                            y=sub_df[q90_col],
+                            mode="lines",
+                            line={"width": 0},
+                            showlegend=False,
+                            hoverinfo="skip",
+                        ),
+                        row=idx,
+                        col=1,
+                    )
+                    fig.add_trace(
+                        go.Scatter(
+                            x=sub_df.index,
+                            y=sub_df[q10_col],
+                            mode="lines",
+                            line={"width": 0},
+                            fill="tonexty",
+                            fillcolor=fill_rgba,
+                            name=pi_label,
+                            hovertemplate=f"{pi_label}<extra></extra>",
+                        ),
+                        row=idx,
+                        col=1,
+                    )
 
             fig.add_trace(
                 go.Scatter(
@@ -457,34 +474,34 @@ def plot_actual_vs_predicted_curves(
         return fig
 
     fig = go.Figure()
-    if (
-        show_timesfm_pi
-        and "TimesFM v3.0 (Zero-Shot)" in selected_models
-        and "timesfm_q10" in sub_df.columns
-        and "timesfm_q90" in sub_df.columns
-    ):
-        fig.add_trace(
-            go.Scatter(
-                x=sub_df.index,
-                y=sub_df["timesfm_q90"],
-                mode="lines",
-                line={"width": 0},
-                showlegend=False,
-                hoverinfo="skip",
-            )
-        )
-        fig.add_trace(
-            go.Scatter(
-                x=sub_df.index,
-                y=sub_df["timesfm_q10"],
-                mode="lines",
-                line={"width": 0},
-                fill="tonexty",
-                fillcolor="rgba(5, 150, 105, 0.16)",
-                name="Pita Probabilistik TimesFM (P10–P90)",
-                hovertemplate="Batas Bawah P10: %{y:.1f} µg/m³<extra></extra>",
-            )
-        )
+    if show_timesfm_pi:
+        for model_name in selected_models:
+            if model_name not in _TIMESFM_PI_META:
+                continue
+            q10_col, q90_col, fill_rgba, pi_label = _TIMESFM_PI_META[model_name]
+            if q10_col in sub_df.columns and q90_col in sub_df.columns:
+                fig.add_trace(
+                    go.Scatter(
+                        x=sub_df.index,
+                        y=sub_df[q90_col],
+                        mode="lines",
+                        line={"width": 0},
+                        showlegend=False,
+                        hoverinfo="skip",
+                    )
+                )
+                fig.add_trace(
+                    go.Scatter(
+                        x=sub_df.index,
+                        y=sub_df[q10_col],
+                        mode="lines",
+                        line={"width": 0},
+                        fill="tonexty",
+                        fillcolor=fill_rgba,
+                        name=pi_label,
+                        hovertemplate=f"{pi_label} (P10): %{{y:.1f}} µg/m³<extra></extra>",
+                    )
+                )
 
     fig.add_trace(
         go.Scatter(
@@ -556,16 +573,17 @@ def plot_playground_forecast(
     preds_map: dict[str, float],
     actual_val: float | None = None,
     is_actual_observed: bool = True,
-    timesfm_pi: tuple[float, float] | None = None,
+    timesfm_pis: dict[str, tuple[float, float]] | None = None,
 ) -> go.Figure:
     """Builds an interactive 24-hour context + t-hour forecast trajectory chart with EPA zones."""
     fig = go.Figure()
 
+    max_pi_upper = max((hi for _, hi in timesfm_pis.values()), default=0.0) if timesfm_pis else 0.0
     max_y = max(
         float(history_df["pm2.5"].max()),
         max(preds_map.values()) if preds_map else 50.0,
         float(actual_val) if (actual_val is not None and is_actual_observed) else 0.0,
-        timesfm_pi[1] if timesfm_pi is not None else 0.0,
+        max_pi_upper,
     )
     y_ceiling = max(175.0, max_y * 1.18)
 
@@ -597,8 +615,8 @@ def plot_playground_forecast(
     for model_name, pred_val in preds_map.items():
         color = MODEL_COLORS.get(model_name, "#2563eb")
         error_y_cfg = None
-        if model_name == "TimesFM v3.0 (Zero-Shot)" and timesfm_pi is not None:
-            q10, q90 = timesfm_pi
+        if timesfm_pis and model_name in timesfm_pis:
+            q10, q90 = timesfm_pis[model_name]
             error_y_cfg = {
                 "type": "data",
                 "symmetric": False,

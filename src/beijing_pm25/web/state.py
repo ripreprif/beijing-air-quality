@@ -21,9 +21,14 @@ from beijing_pm25.domain.features import (
 from beijing_pm25.domain.models import build_blind_train_only_pipeline
 from beijing_pm25.io.repositories import ArtifactRepository
 
-ALL_SIX_MODELS: list[str] = [
+TIMESFM_COV_MODEL = "TimesFM v3.0 (+ Kovariat)"
+TIMESFM_ZERO_SHOT_MODEL = "TimesFM v3.0 (Zero-Shot)"
+TIMESFM_MODELS: set[str] = {TIMESFM_COV_MODEL, TIMESFM_ZERO_SHOT_MODEL}
+
+ALL_MODELS: list[str] = [
+    TIMESFM_COV_MODEL,
     "HistGradientBoosting",
-    "TimesFM v3.0 (Zero-Shot)",
+    TIMESFM_ZERO_SHOT_MODEL,
     "RandomForest",
     "Ridge",
     "DecisionTree",
@@ -38,8 +43,9 @@ SKLEARN_LAZY_MODELS: set[str] = {
 }
 
 MODEL_COLORS: dict[str, str] = {
+    TIMESFM_COV_MODEL: "#4f46e5",
     "HistGradientBoosting": "#e11d48",
-    "TimesFM v3.0 (Zero-Shot)": "#059669",
+    TIMESFM_ZERO_SHOT_MODEL: "#059669",
     "RandomForest": "#2563eb",
     "Ridge": "#7c3aed",
     "DecisionTree": "#0891b2",
@@ -70,6 +76,23 @@ BLIND_MODEL_COLORS: dict[str, str] = {
 }
 
 MODEL_SPECS: dict[str, dict[str, str]] = {
+    TIMESFM_COV_MODEL: {
+        "family": "Decoder-Only Foundation Model + 16 Kovariat Meteorologi & Kalender (Google Research)",
+        "complexity": "330 Juta Parameter | 0 Epoch Training Lokal (Konteks 512 Jam + 12 Cuaca Past-Only + 4 Kalender)",
+        "how_it_works": (
+            "Memperluas Foundation Model TimesFM v3.0 (konteks 512 jam) dengan 12 kovariat cuaca past-only "
+            "(DEWP, TEMP, PRES, temp_dewp_spread, wind_speed, Iws_log, is_snow, is_rain, dan 4 one-hot arah angin) "
+            "serta 4 kovariat kalender past+future (hour/month sin-cos) menggunakan Z-normalization."
+        ),
+        "pros": (
+            "Juara #1 Overall pada Test 2014: MAE terendah (11.186 µg/m³), RMSE terendah (20.693 µg/m³), "
+            "R² tertinggi (0.9510), dan Skill vs Naive (+6.47%), dilengkapi pita ketidakpastian P10–P90."
+        ),
+        "cons": (
+            "Bobot model besar (1.32 GB) dengan beban inferensi CPU paling lama (~795 dtk untuk 1 tahun penuh "
+            "dibanding <0.1 dtk pada HistGradientBoosting), sehingga ideal memakai cache atau akselerasi GPU."
+        ),
+    },
     "HistGradientBoosting": {
         "family": "Gradient Boosted Decision Trees (Ensemble Bertingkat)",
         "complexity": "Ringan (~1.2 MB RAM) | 155 Iterasi Pohon (Early Stopping)",
@@ -78,19 +101,25 @@ MODEL_SPECS: dict[str, dict[str, str]] = {
             "khusus mempelajari dan mengoreksi selisih kesalahan dari pohon sebelumnya menggunakan fungsi "
             "tujuan L1 (loss='absolute_error')."
         ),
-        "pros": "Juara #1 MAE tahunan (11.315 µg/m³) & Akurasi 6-Kelas EPA (80.73%), sangat cepat (<0.1s), tahan pencilan ekstrem malam Imlek.",
+        "pros": (
+            "Juara #1 Akurasi 6-Kelas EPA (80.73%) & MedAE (6.169 µg/m³), model ML lokal terbaik (MAE 11.315 µg/m³), "
+            "sangat cepat (<0.1s) dan hemat memori (~1.2 MB RAM)."
+        ),
         "cons": "Pada puncak kabut asap ekstrem (>500 µg/m³), prediksi sedikit tertahan di batas rata-rata daun (~490 µg/m³).",
     },
-    "TimesFM v3.0 (Zero-Shot)": {
-        "family": "Decoder-Only Time-Series Foundation Model (Google Research)",
-        "complexity": "330 Juta Parameter | 0 Epoch Training Lokal (Zero-Shot, Konteks 512 Jam)",
+    TIMESFM_ZERO_SHOT_MODEL: {
+        "family": "Decoder-Only Time-Series Foundation Model — Univariat (Google Research)",
+        "complexity": "330 Juta Parameter | 0 Epoch Training Lokal (Zero-Shot Univariat, Konteks 512 Jam)",
         "how_it_works": (
             "Jaringan Transformer pra-terlatih pada >1 triliun titik data dunia. Membaca gelombang PM2.5 sepanjang "
-            "512 jam (~3 minggu) ke belakang dengan dynamic patch normalization tanpa pelatihan ulang pada data Beijing, "
+            "512 jam (~3 minggu) ke belakang tanpa fitur cuaca tambahan dan tanpa pelatihan ulang pada data Beijing, "
             "serta menghasilkan prediksi probabilistik kuantil P10–P90."
         ),
-        "pros": "Juara #1 pada episode polusi ekstrem (>250 µg/m³) & Deteksi Alarm Bahaya >150 µg/m³ (96.44%), tanpa batas atap daun, punya pita ketidakpastian P10–P90.",
-        "cons": "Ukuran bobot besar (1.32 GB) sehingga inferensi live di CPU lebih lambat dibanding pohon keputusan.",
+        "pros": (
+            "Juara #1 Deteksi Alarm Bahaya >150 µg/m³ (Akurasi 96.44%, F1 91.14%), tajam pada polusi ekstrem "
+            "(>250 µg/m³) tanpa batas atap daun, serta menyediakan pita ketidakpastian P10–P90."
+        ),
+        "cons": "Tidak membaca variabel cuaca (angin/hujan) dan ukuran bobot besar (1.32 GB) sehingga inferensi CPU lebih lambat.",
     },
     "RandomForest": {
         "family": "Bagging Ensemble (200 Pohon Keputusan Paralel)",
@@ -99,7 +128,10 @@ MODEL_SPECS: dict[str, dict[str, str]] = {
             "Menumbuhkan 200 pohon keputusan independen secara paralel pada sampel bootstrap acak dan subset "
             "separuh fitur (max_features=0.5), lalu merata-ratakan prediksi seluruh pohon untuk menekan variansi."
         ),
-        "pros": "Juara #1 RMSE terendah (20.797 µg/m³) & R² tertinggi (0.9506), paling tangguh saat polusi tersapu angin kencang mendadak (|Δ| > 30 µg/m³).",
+        "pros": (
+            "RMSE terbaik di antara model Scikit-Learn (20.797 µg/m³, R² 0.9506), sangat tangguh saat polusi "
+            "tersapu angin kencang mendadak (|Δ| > 30 µg/m³) dengan inferensi cepat (0.15s)."
+        ),
         "cons": "Ukuran artefak memori paling besar di antara model scikit-learn (~75 MB) sehingga wajib di-lazy load.",
     },
     "Ridge": {
@@ -186,6 +218,16 @@ def get_test_predictions_df() -> pd.DataFrame:
     cfg = get_app_config()
     repo = ArtifactRepository(cfg.paths.artifacts_dir)
     return repo.load_parquet(cfg.paths.test_predictions_parquet)
+
+
+@st.cache_data(show_spinner=False)
+def get_timesfm_ablation_df() -> pd.DataFrame | None:
+    """Loads the Validation 2013 TimesFM covariate ablation table if persisted."""
+    cfg = get_app_config()
+    ablation_path = cfg.paths.artifacts_dir / "timesfm3_covariates_ablation_val2013.csv"
+    if not ablation_path.exists():
+        return None
+    return pd.read_csv(ablation_path)
 
 
 @st.cache_resource(show_spinner=False)
@@ -284,7 +326,10 @@ def build_playground_window_and_features(
         if "PRES" in weather_overrides:
             history_df.loc[last_idx, "PRES"] = float(weather_overrides["PRES"])
         if "cbwd" in weather_overrides:
-            history_df.loc[last_idx, "cbwd"] = str(weather_overrides["cbwd"])
+            new_cbwd = str(weather_overrides["cbwd"])
+            history_df.loc[last_idx, "cbwd"] = new_cbwd
+            for ohe_col in ohe_cols:
+                history_df.loc[last_idx, ohe_col] = 1.0 if ohe_col == f"cbwd_{new_cbwd}" else 0.0
         if "wind_speed" in weather_overrides:
             ws = max(0.0, float(weather_overrides["wind_speed"]))
             prev_cbwd = str(history_df.iloc[-2]["cbwd"])
@@ -318,7 +363,7 @@ def predict_models_on_playground(
     x_row_df: pd.DataFrame,
     is_modified_what_if: bool,
     use_live_timesfm_on_what_if: bool = False,
-) -> tuple[dict[str, float], tuple[float, float] | None]:
+) -> tuple[dict[str, float], dict[str, tuple[float, float]]]:
     """Runs predictions ONLY for the user-selected models using lazy-loaded resources.
 
     Args:
@@ -330,12 +375,12 @@ def predict_models_on_playground(
         use_live_timesfm_on_what_if: Whether to lazy-load live PyTorch TimesFM on modified inputs.
 
     Returns:
-        Tuple of ``(predictions_ugm3_dict, optional_timesfm_p10_p90_tuple)``.
+        Tuple of ``(predictions_ugm3_dict, timesfm_p10_p90_by_model_dict)``.
     """
     prep_bundle = get_preprocessor_bundle()
     target_scaler = prep_bundle["target_scaler"]
     preds: dict[str, float] = {}
-    timesfm_pi: tuple[float, float] | None = None
+    timesfm_pis: dict[str, tuple[float, float]] = {}
 
     for name in selected_models:
         if name == "Naive Persistence":
@@ -351,40 +396,66 @@ def predict_models_on_playground(
             )
             preds[name] = round(pred_raw, 2)
 
-        elif name == "TimesFM v3.0 (Zero-Shot)":
+        elif name in TIMESFM_MODELS:
+            is_cov = name == TIMESFM_COV_MODEL
+            pred_col = f"pred_{name}"
+            q10_col = "timesfm_cov_q10" if is_cov else "timesfm_q10"
+            q90_col = "timesfm_cov_q90" if is_cov else "timesfm_q90"
             test_export = get_test_predictions_df()
-            if not is_modified_what_if and target_ts in test_export.index:
-                mark_model_loaded("TimesFM v3.0 (Parquet Cache)")
+
+            if not is_modified_what_if and target_ts in test_export.index and pred_col in test_export.columns:
+                mark_model_loaded(f"{name} · Parquet Cache")
                 row = test_export.loc[target_ts]
-                preds[name] = round(float(row["pred_TimesFM v3.0 (Zero-Shot)"]), 2)
-                if "timesfm_q10" in row and "timesfm_q90" in row:
-                    timesfm_pi = (round(float(row["timesfm_q10"]), 2), round(float(row["timesfm_q90"]), 2))
+                preds[name] = round(float(row[pred_col]), 2)
+                if q10_col in row and q90_col in row:
+                    timesfm_pis[name] = (round(float(row[q10_col]), 2), round(float(row[q90_col]), 2))
             elif use_live_timesfm_on_what_if:
                 forecaster = lazy_load_timesfm_forecaster()
-                mark_model_loaded("TimesFM v3.0 (Live PyTorch 330M)")
+                mark_model_loaded(f"{name} · Live PyTorch 330M")
                 clean_df = get_cleaned_dataset_df()
                 cfg = get_app_config()
+                ctx_len = cfg.models.timesfm.context_len
                 loc = clean_df.index.get_loc(target_ts)
                 assert isinstance(loc, int)
-                ctx_512 = (
-                    clean_df["pm2.5"].iloc[loc - cfg.models.timesfm.context_len : loc].to_numpy(dtype=np.float32).copy()
-                )
+                ctx_512 = clean_df["pm2.5"].iloc[loc - ctx_len : loc].to_numpy(dtype=np.float32).copy()
                 ctx_512[-len(history_df) :] = history_df["pm2.5"].to_numpy(dtype=np.float32)
-                out = forecaster.predict(context=ctx_512, horizon=1, return_quantiles=True, make_positive=True)
+
+                if is_cov:
+                    po_cols = cfg.features.timesfm_past_only_cov_cols
+                    pf_cols = cfg.features.timesfm_past_future_cov_cols
+                    po_arr = clean_df[po_cols].iloc[loc - ctx_len : loc].to_numpy(dtype=np.float32).T.copy()
+                    po_arr[:, -len(history_df) :] = history_df[po_cols].to_numpy(dtype=np.float32).T
+                    pf_arr = clean_df[pf_cols].iloc[loc - ctx_len : loc + 1].to_numpy(dtype=np.float32).T.copy()
+                    out = forecaster.predict(
+                        context=ctx_512,
+                        horizon=1,
+                        past_only_covariates=po_arr,
+                        past_future_covariates=pf_arr,
+                        return_quantiles=True,
+                        make_positive=True,
+                        use_znorm=True,
+                    )
+                else:
+                    out = forecaster.predict(
+                        context=ctx_512,
+                        horizon=1,
+                        return_quantiles=True,
+                        make_positive=True,
+                    )
                 preds[name] = round(float(out.forecast[0]), 2)
                 if out.quantiles is not None:
-                    timesfm_pi = (round(float(out.quantiles[0, 0]), 2), round(float(out.quantiles[0, -1]), 2))
+                    timesfm_pis[name] = (round(float(out.quantiles[0, 0]), 2), round(float(out.quantiles[0, -1]), 2))
             else:
                 # Lightweight delta-adjusted zero-RAM approximation if user tweaked lag-1 without loading 1.32GB PyTorch
-                mark_model_loaded("TimesFM v3.0 (Fast Cache + Delta)")
+                mark_model_loaded(f"{name} · Fast Cache + Delta")
                 row = test_export.loc[target_ts]
-                base_pred = float(row["pred_TimesFM v3.0 (Zero-Shot)"])
+                base_pred = float(row[pred_col])
                 orig_lag1 = float(test_export.loc[target_ts, "pred_Naive Persistence"])
                 new_lag1 = float(history_df["pm2.5"].iloc[-1])
                 adjusted = max(0.0, base_pred + 0.88 * (new_lag1 - orig_lag1))
                 preds[name] = round(adjusted, 2)
 
-    return preds, timesfm_pi
+    return preds, timesfm_pis
 
 
 @st.cache_data(show_spinner=False)

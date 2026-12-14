@@ -236,7 +236,8 @@ def render_data_overview_page() -> None:
                 "Fit Scaler & Serving Boundary",
                 "<code>MinMaxScaler</code> dan <code>OneHotEncoder</code> di-<em>fit</em> 100% hanya pada <strong>Train</strong>. "
                 "Untuk meramal jam <code>t</code>, model hanya menerima fitur cuaca dan PM2.5 hingga jam <code>t-1</code> "
-                "(24 jam untuk ML tabular; 512 jam untuk TimesFM v3.0).",
+                "(24 jam untuk ML tabular; 512 jam untuk TimesFM v3.0, plus 12 kovariat cuaca <em>past-only</em> dan "
+                "4 kovariat kalender <em>past+future</em> pada varian <code>+ Kovariat</code>).",
             ),
         ],
         columns=3,

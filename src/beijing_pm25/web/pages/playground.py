@@ -12,8 +12,10 @@ import streamlit as st
 
 from beijing_pm25.web.charts import plot_blind_day_forecast, plot_playground_forecast
 from beijing_pm25.web.state import (
-    ALL_SIX_MODELS,
+    ALL_MODELS,
     BLIND_TRAIN_MODELS,
+    TIMESFM_COV_MODEL,
+    TIMESFM_ZERO_SHOT_MODEL,
     build_playground_window_and_features,
     get_cleaned_dataset_df,
     get_loaded_models,
@@ -895,8 +897,8 @@ def render_playground_page() -> None:
                     <p class="lg-callout-body">
                         Saat tombol di bawah ditekan, mesin hanya menerima tanggal dan jam target tanpa membaca sensor
                         maupun cuaca tahun 2014. Fakta aktual 2014 baru dibuka setelah semua tebakan selesai dihitung.
-                        (<em>TimesFM v3.0</em> tidak disertakan pada mode buta total karena arsitektur zero-shot-nya
-                        membutuhkan deret konteks sensor terbaru).
+                        (<em>TimesFM v3.0 Zero-Shot &amp; + Kovariat</em> tidak disertakan pada mode buta total karena
+                        arsitektur foundation model-nya membutuhkan deret konteks sensor terbaru).
                     </p>
                 </div>
                 """
@@ -1111,7 +1113,7 @@ def render_playground_page() -> None:
         eyebrow="LANGKAH 03",
         title="Pilih Model AI & Jalankan Prediksi" if not is_whatif_mode else "Atur Model & Parameter Simulasi Cuaca",
         subtitle=(
-            "Pilih 1 hingga 6 model untuk diadu akurasinya. Hanya model yang Anda pilih yang dimuat ke RAM."
+            f"Pilih 1 hingga {len(ALL_MODELS)} model untuk diadu akurasinya. Hanya model yang Anda pilih yang dimuat ke RAM."
             if not is_whatif_mode
             else "Geser parameter yang ingin Anda ubah (nilai asli sensor ditampilkan sebagai pembanding di bawah tiap kontrol)."
         ),
@@ -1121,11 +1123,12 @@ def render_playground_page() -> None:
     with st.form(key="forecasting_playground_form"):
         selected_models = st.multiselect(
             "Pilih Model AI yang Ingin Diuji (Bisa Lebih dari Satu)",
-            options=ALL_SIX_MODELS,
-            default=["HistGradientBoosting", "TimesFM v3.0 (Zero-Shot)", "RandomForest"],
+            options=ALL_MODELS,
+            default=[TIMESFM_COV_MODEL, "HistGradientBoosting", TIMESFM_ZERO_SHOT_MODEL],
             help=(
-                "Rekomendasi awal: HistGradientBoosting (juara akurasi umum), TimesFM v3.0 (juara polusi ekstrem "
-                "dengan rentang P10–P90), dan RandomForest (juara RMSE terendah)."
+                "Rekomendasi awal: TimesFM v3.0 (+ Kovariat) (juara #1 MAE & RMSE dengan 16 kovariat), "
+                "HistGradientBoosting (juara #1 6-Kelas EPA & super cepat), dan TimesFM v3.0 (Zero-Shot) "
+                "(juara #1 alarm bahaya >150 µg/m³)."
             ),
         )
 
@@ -1314,7 +1317,7 @@ def render_playground_page() -> None:
             target_ts=target_ts,
             weather_overrides=user_inputs if is_modified else None,
         )
-        preds_map, timesfm_pi = predict_models_on_playground(
+        preds_map, timesfm_pis = predict_models_on_playground(
             selected_models=selected_models,
             target_ts=target_ts,
             history_df=history_df,
@@ -1330,7 +1333,7 @@ def render_playground_page() -> None:
             "target_ts": target_ts,
             "history_df": history_df,
             "preds_map": preds_map,
-            "timesfm_pi": timesfm_pi,
+            "timesfm_pis": timesfm_pis,
             "actual_val": float(target_row["pm2.5"]),
             "is_observed": bool(target_row["is_observed"]),
             "lag1_val": float(history_df["pm2.5"].iloc[-1]),
@@ -1393,7 +1396,7 @@ def render_playground_page() -> None:
     is_obs = result["is_observed"]
     is_mod: bool = result["is_modified"]
     requested_whatif: bool = bool(result.get("requested_whatif", False))
-    timesfm_pi: tuple[float, float] | None = result["timesfm_pi"]
+    timesfm_pis: dict[str, tuple[float, float]] = dict(result.get("timesfm_pis", {}))
 
     render_section_header(
         eyebrow="LANGKAH 04 · HASIL & INTERPRETASI",
@@ -1420,7 +1423,7 @@ def render_playground_page() -> None:
         preds_map=preds_map,
         actual_val=None if is_mod else actual_val,
         is_actual_observed=is_obs,
-        timesfm_pi=timesfm_pi,
+        timesfm_pis=timesfm_pis,
     )
     st.plotly_chart(fig_pg, width="stretch", theme=None)
 
@@ -1443,13 +1446,13 @@ def render_playground_page() -> None:
     ref_actual = actual_val if (not is_mod and is_obs) else None
     if len(items) == 1:
         m_name, p_val = items[0]
-        pi_for_model = timesfm_pi if m_name == "TimesFM v3.0 (Zero-Shot)" else None
+        pi_for_model = timesfm_pis.get(m_name)
         render_epa_result_card(m_name, p_val, lag1_val=lag1_val, timesfm_pi=pi_for_model, actual_val=ref_actual)
     else:
         cols = st.columns(2)
         for idx, (m_name, p_val) in enumerate(items):
             with cols[idx % 2]:
-                pi_for_model = timesfm_pi if m_name == "TimesFM v3.0 (Zero-Shot)" else None
+                pi_for_model = timesfm_pis.get(m_name)
                 render_epa_result_card(
                     m_name,
                     p_val,
@@ -1471,8 +1474,9 @@ def render_playground_page() -> None:
         if not is_mod and is_obs:
             row_dict["Fakta Asli"] = round(actual_val, 1)
             row_dict["Error"] = round(abs(p_val - actual_val), 2)
-        if m_name == "TimesFM v3.0 (Zero-Shot)" and timesfm_pi is not None:
-            row_dict["Rentang P10–P90"] = f"{timesfm_pi[0]:.1f} – {timesfm_pi[1]:.1f}"
+        if m_name in timesfm_pis:
+            pi_lo, pi_hi = timesfm_pis[m_name]
+            row_dict["Rentang P10–P90"] = f"{pi_lo:.1f} – {pi_hi:.1f}"
         summary_rows.append(row_dict)
 
     render_section_header(

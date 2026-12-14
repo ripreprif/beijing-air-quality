@@ -8,7 +8,7 @@ from beijing_pm25.web.pages.data_overview import render_data_overview_page
 from beijing_pm25.web.pages.home import render_home_page
 from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page
 from beijing_pm25.web.pages.playground import render_playground_page
-from beijing_pm25.web.state import ALL_SIX_MODELS, get_loaded_models
+from beijing_pm25.web.state import ALL_MODELS, get_loaded_models
 from beijing_pm25.web.ui import inject_custom_css, render_html_block
 
 
@@ -18,11 +18,11 @@ def _render_sidebar_memory_panel() -> None:
     active_count = 0
     rows_html: list[str] = []
 
-    for model_name in ALL_SIX_MODELS:
+    for model_name in ALL_MODELS:
         is_active = any(
             loaded_item == model_name
             or loaded_item.startswith(f"{model_name} (")
-            or (model_name.startswith("TimesFM") and loaded_item.startswith("TimesFM"))
+            or loaded_item.startswith(f"{model_name} ·")
             or (model_name == "Naive Persistence" and loaded_item.startswith("Seasonal Baseline"))
             for loaded_item in loaded
         )
@@ -60,7 +60,7 @@ def _render_sidebar_memory_panel() -> None:
             <section class="lg-ram-panel" aria-label="Status memori model">
                 <div class="lg-ram-header">
                     <span class="lg-ram-title">Optimasi Memori</span>
-                    <span class="lg-ram-count">{active_count} / {len(ALL_SIX_MODELS)} Aktif</span>
+                    <span class="lg-ram-count">{active_count} / {len(ALL_MODELS)} Aktif</span>
                 </div>
                 <div class="lg-ram-desc">
                     Model dimuat ke RAM (<code>@st.cache_resource</code>) hanya saat dipilih pada menu

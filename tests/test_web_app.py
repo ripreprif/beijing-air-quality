@@ -7,9 +7,12 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from beijing_pm25.web.state import (
-    ALL_SIX_MODELS,
+    ALL_MODELS,
+    TIMESFM_COV_MODEL,
+    TIMESFM_ZERO_SHOT_MODEL,
     build_playground_window_and_features,
     get_app_config,
+    get_timesfm_ablation_df,
     predict_models_on_playground,
 )
 from beijing_pm25.web.ui import get_epa_badge_info
@@ -31,29 +34,36 @@ def test_lazy_load_individual_model_artifacts_exist() -> None:
         assert (cfg.paths.models_dir / f"{name}.joblib").exists()
 
 
-def test_playground_prediction_all_six_models_and_what_if() -> None:
+def test_playground_prediction_all_seven_models_and_what_if() -> None:
+    assert len(ALL_MODELS) == 7
+    assert TIMESFM_COV_MODEL in ALL_MODELS
+    assert TIMESFM_ZERO_SHOT_MODEL in ALL_MODELS
+
     ts = pd.Timestamp("2014-02-25 00:00:00")
     hist_df, x_row_df, _ = build_playground_window_and_features(ts)
     assert x_row_df.shape == (1, 456)
 
-    preds, pi = predict_models_on_playground(
-        selected_models=ALL_SIX_MODELS,
+    preds, pis = predict_models_on_playground(
+        selected_models=ALL_MODELS,
         target_ts=ts,
         history_df=hist_df,
         x_row_df=x_row_df,
         is_modified_what_if=False,
     )
-    assert set(preds.keys()) == set(ALL_SIX_MODELS)
+    assert set(preds.keys()) == set(ALL_MODELS)
     assert all(val >= 0.0 for val in preds.values())
-    assert pi is not None and pi[0] <= pi[1]
+    assert TIMESFM_COV_MODEL in pis and pis[TIMESFM_COV_MODEL][0] <= pis[TIMESFM_COV_MODEL][1]
+    assert TIMESFM_ZERO_SHOT_MODEL in pis and pis[TIMESFM_ZERO_SHOT_MODEL][0] <= pis[TIMESFM_ZERO_SHOT_MODEL][1]
 
-    # Verify What-If override path alters predictions without crashing
+    # Verify What-If override path alters predictions without crashing (including + Kovariat)
     hist_mod, x_mod, _ = build_playground_window_and_features(
         ts,
         weather_overrides={"pm25_lag1": 35.0, "wind_speed": 12.0, "cbwd": "NW"},
     )
+    assert float(hist_mod["cbwd_NW"].iloc[-1]) == 1.0
+    assert float(hist_mod["cbwd_cv"].iloc[-1]) == 0.0
     preds_mod, _ = predict_models_on_playground(
-        selected_models=["HistGradientBoosting", "Naive Persistence", "TimesFM v3.0 (Zero-Shot)"],
+        selected_models=["HistGradientBoosting", "Naive Persistence", TIMESFM_COV_MODEL, TIMESFM_ZERO_SHOT_MODEL],
         target_ts=ts,
         history_df=hist_mod,
         x_row_df=x_mod,
@@ -62,6 +72,11 @@ def test_playground_prediction_all_six_models_and_what_if() -> None:
     )
     assert preds_mod["Naive Persistence"] == 35.0
     assert preds_mod["HistGradientBoosting"] < preds["HistGradientBoosting"]
+    assert preds_mod[TIMESFM_COV_MODEL] < preds[TIMESFM_COV_MODEL]
+
+    ablation_df = get_timesfm_ablation_df()
+    assert ablation_df is not None and not ablation_df.empty
+    assert "cov16_ctx512" in ablation_df["Config"].values
 
 
 def test_streamlit_home_and_navigation_renders_cleanly() -> None:
@@ -103,8 +118,10 @@ def test_streamlit_all_other_pages_and_playground_submit() -> None:
     at_pg.button[0].click().run()
     assert not at_pg.exception
     res = at_pg.session_state["playground_last_result"]
+    assert TIMESFM_COV_MODEL in res["preds_map"]
     assert "HistGradientBoosting" in res["preds_map"]
-    # Verify only the selected models (not all 6) were lazy-loaded!
+    assert TIMESFM_COV_MODEL in res["timesfm_pis"]
+    # Verify only the selected models (not all 7) were lazy-loaded!
     loaded = at_pg.session_state["loaded_models"]
     assert "HistGradientBoosting" in loaded
     assert "Ridge" not in loaded

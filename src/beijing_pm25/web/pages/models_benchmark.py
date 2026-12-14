@@ -1,4 +1,4 @@
-"""Page 3: Tentang Model & Evaluasi — Profil 6 Model, Tabel Benchmark, & Kurva Aktual vs Prediksi."""
+"""Page 3: Tentang Model & Evaluasi — Profil 7 Model, Tabel Benchmark, Ablasi Kovariat, & Kurva Aktual vs Prediksi."""
 
 from datetime import date
 from html import escape
@@ -12,11 +12,14 @@ from beijing_pm25.web.charts import (
     plot_benchmark_metric_bars,
 )
 from beijing_pm25.web.state import (
-    ALL_SIX_MODELS,
+    ALL_MODELS,
     MODEL_SPECS,
+    TIMESFM_COV_MODEL,
+    TIMESFM_ZERO_SHOT_MODEL,
     get_epa_metrics_df,
     get_leaderboard_df,
     get_test_predictions_df,
+    get_timesfm_ablation_df,
 )
 from beijing_pm25.web.ui import (
     render_callout_card,
@@ -56,9 +59,9 @@ EPISODE_PRESETS: dict[str, tuple[date, date, str]] = {
 
 
 def _build_combined_benchmark_table(leaderboard_df: pd.DataFrame, epa_df: pd.DataFrame) -> pd.DataFrame:
-    """Combines error, skill, EPA accuracy, and runtime metrics for all 6 models."""
+    """Combines error, skill, EPA accuracy, and runtime metrics for all 7 models."""
     merged = leaderboard_df.join(epa_df[["6-Class EPA Acc (%)", "Alarm >150 Acc (%)"]], how="left")
-    ordered = [m for m in ALL_SIX_MODELS if m in merged.index]
+    ordered = [m for m in ALL_MODELS if m in merged.index]
     table = merged.loc[
         ordered,
         [
@@ -86,10 +89,11 @@ def _build_combined_benchmark_table(leaderboard_df: pd.DataFrame, epa_df: pd.Dat
 
 
 def render_models_benchmark_page() -> None:
-    """Renders the 6-Model Architecture Reference, Highlighted Leaderboard, and Curve Explorer."""
+    """Renders the 7-Model Architecture Reference, Highlighted Leaderboard, Ablation, and Curve Explorer."""
     leaderboard_df = get_leaderboard_df()
     epa_df = get_epa_metrics_df()
     test_preds_df = get_test_predictions_df()
+    ablation_df = get_timesfm_ablation_df()
 
     render_page_header(
         eyebrow="MODUL 02 · MODELING & EVALUATION",
@@ -99,20 +103,20 @@ def render_models_benchmark_page() -> None:
             "(<code>is_observed == True</code>) sepanjang tahun uji penuh 2014."
         ),
         meta_chips=[
-            "6 Arsitektur Teruji",
+            f"{len(ALL_MODELS)} Arsitektur Teruji",
             "Test Set Penuh 2014",
             "Metrik Error + Akurasi EPA",
         ],
     )
 
-    # Section 1: Concise Explanation of All 6 Models via st.tabs
+    # Section 1: Concise Explanation of All 7 Models via st.tabs
     render_section_header(
         eyebrow="PROFIL ARSITEKTUR",
-        title="Cara Kerja, Keunggulan, & Trade-off Ke-6 Model",
+        title=f"Cara Kerja, Keunggulan, & Trade-off Ke-{len(ALL_MODELS)} Model",
         subtitle="Pilih tab model di bawah untuk meninjau metrik utama, mekanisme prediksi, keunggulan, dan keterbatasannya.",
     )
-    model_tabs = st.tabs(ALL_SIX_MODELS)
-    for tab, model_name in zip(model_tabs, ALL_SIX_MODELS, strict=False):
+    model_tabs = st.tabs(ALL_MODELS)
+    for tab, model_name in zip(model_tabs, ALL_MODELS, strict=False):
         spec = MODEL_SPECS[model_name]
         row = leaderboard_df.loc[model_name]
         epa_row = epa_df.loc[model_name]
@@ -151,13 +155,75 @@ def render_models_benchmark_page() -> None:
             )
 
     st.write("")
-    with st.expander("Mengapa Pemenang Model Berbeda Antara MAE Umum, RMSE, dan Puncak Polusi Ekstrem?"):
+    with st.expander("Mengapa Pemenang Model Berbeda Antara MAE/RMSE, 6-Kelas EPA, dan Alarm >150 µg/m³?"):
         st.markdown(
-            "- **MAE Tahunan Terbaik (`HistGradientBoosting` — `11.315 µg/m³`):** Dilatih mengoptimalkan "
-            "fungsi kerugian absolut (`L1 loss`) dengan 19 fitur meteorologi dan 456 lag, sehingga paling presisi pada jam normal dan transisi harian.\n"
-            "- **RMSE & R² Terbaik (`RandomForest` — `20.797 µg/m³`, `R² = 0.9506`):** Rata-rata 200 pohon paralel meredam kesalahan besar saat angin Barat Laut tiba-tiba menyapu polusi (`|Δ| > 30 µg/m³`).\n"
-            "- **Juara Badai Kabut Asap Ekstrem & Alarm >150 µg/m³ (`TimesFM v3.0` — `96.44%`):** Berkat konteks memori panjang 512 jam (~3 minggu) dan *dynamic patch normalization* tanpa batas atap daun pohon keputusan, Foundation Model ini tetap tajam saat PM2.5 menembus `>250 µg/m³`."
+            "- **Juara #1 Overall MAE, RMSE, & R² (`TimesFM v3.0 (+ Kovariat)` — MAE `11.186 µg/m³`, RMSE `20.693 µg/m³`, `R² = 0.9510`):** "
+            "Memadukan memori konteks 512 jam dengan 12 kovariat cuaca (*past-only*) dan 4 kovariat kalender (*past+future*) "
+            "sehingga unggul menyeluruh atas model lokal maupun Zero-Shot univariat (`Skill +6.47%`).\n"
+            "- **Juara #1 Akurasi 6-Kelas EPA & Kecepatan Produksi (`HistGradientBoosting` — EPA `80.73%`, MedAE `6.169 µg/m³`, `0.086 dtk`):** "
+            "Dilatih mengoptimalkan kerugian absolut (`L1 loss`) dengan 456 fitur lag, sangat cepat dan hemat memori (`~1.2 MB`).\n"
+            "- **Juara #1 Alarm Bahaya >150 µg/m³ (`TimesFM v3.0 (Zero-Shot)` — `96.44%`, F1 `91.14%`):** "
+            "Meski hanya membaca deret univariat PM2.5 tanpa fitur cuaca, Foundation Model 512 jam ini tetap sangat tajam pada puncak ekstrem `>250 µg/m³`.\n"
+            "- **RMSE Terbaik di Kategori ML Lokal (`RandomForest` — `20.797 µg/m³`, `R² = 0.9506`):** "
+            "Rata-rata 200 pohon paralel meredam kesalahan besar saat angin Barat Laut tiba-tiba menyapu polusi (`|Δ| > 30 µg/m³`)."
         )
+
+    if ablation_df is not None and not ablation_df.empty:
+        with st.expander("Studi Ablasi Kovariat TimesFM v3.0 (Validation 2013 — Alasan Pemilihan cov16_ctx512)"):
+            st.markdown(
+                "Sebelum dievaluasi pada **Test 2014**, empat kombinasi panjang konteks (`160` vs `512` jam) dan jumlah "
+                "kovariat (`10` vs `16` fitur) diuji pada **Validation 2013** agar pemilihan konfigurasi bebas kebocoran data. "
+                "Konfigurasi **`cov16_ctx512`** (12 kovariat cuaca *past-only* + 4 kalender *past+future*, konteks 512 jam) "
+                "mencapai **Val MAE (`12.389 µg/m³`)** dan **Val RMSE (`23.314 µg/m³`)** terendah dengan cakupan pita `P10–P90` "
+                "terkalibrasi baik (`PICP 79.48%` mendekati target nominal `80%`)."
+            )
+            ab_display = ablation_df.rename(
+                columns={
+                    "Config": "Konfigurasi",
+                    "Context_Len": "Konteks (Jam)",
+                    "PastOnly_Covs": "Kov. Cuaca (Past-Only)",
+                    "PastFuture_Covs": "Kov. Kalender (Past+Future)",
+                    "MAE (µg/m3)": "Val MAE (µg/m³)",
+                    "RMSE (µg/m3)": "Val RMSE (µg/m³)",
+                    "MedAE (µg/m3)": "Val MedAE (µg/m³)",
+                    "R2": "Val R²",
+                    "Alert_Acc_>150 (%)": "Alarm >150 (%)",
+                    "Alert_F1_>150 (%)": "Alarm F1 (%)",
+                    "Skill_vs_Naive (%)": "Skill vs Naive (%)",
+                    "PICP_P10_P90 (%)": "PICP P10–P90 (%)",
+                    "Infer_Val_T4 (s)": "Infer Val (s)",
+                }
+            )
+            ab_lower = [
+                c for c in ["Val MAE (µg/m³)", "Val RMSE (µg/m³)", "Val MedAE (µg/m³)"] if c in ab_display.columns
+            ]
+            ab_higher = [
+                c for c in ["Val R²", "Alarm >150 (%)", "Alarm F1 (%)", "Skill vs Naive (%)"] if c in ab_display.columns
+            ]
+            ab_styled = (
+                ab_display.style.highlight_min(
+                    subset=ab_lower,
+                    props="background-color: rgba(16, 185, 129, 0.16); color: #065f46; font-weight: 700;",
+                )
+                .highlight_max(
+                    subset=ab_higher,
+                    props="background-color: rgba(16, 185, 129, 0.16); color: #065f46; font-weight: 700;",
+                )
+                .format(
+                    {
+                        "Val MAE (µg/m³)": "{:.3f}",
+                        "Val RMSE (µg/m³)": "{:.3f}",
+                        "Val MedAE (µg/m³)": "{:.3f}",
+                        "Val R²": "{:.4f}",
+                        "Alarm >150 (%)": "{:.2f}%",
+                        "Alarm F1 (%)": "{:.2f}%",
+                        "Skill vs Naive (%)": "{:+.2f}%",
+                        "PICP P10–P90 (%)": "{:.2f}%",
+                        "Infer Val (s)": "{:.1f}",
+                    }
+                )
+            )
+            st.dataframe(ab_styled, width="stretch", hide_index=True)
 
     # Section 2: Highlighted Performance Comparison Table & Bar Chart
     render_section_header(
@@ -236,8 +302,8 @@ def render_models_benchmark_page() -> None:
     with ctrl_col2:
         selected_models = st.multiselect(
             "Model yang Dibandingkan",
-            options=ALL_SIX_MODELS,
-            default=["HistGradientBoosting", "TimesFM v3.0 (Zero-Shot)", "RandomForest", "Naive Persistence"],
+            options=ALL_MODELS,
+            default=[TIMESFM_COV_MODEL, "HistGradientBoosting", TIMESFM_ZERO_SHOT_MODEL, "Naive Persistence"],
         )
         opt_c1, opt_c2 = st.columns(2)
         with opt_c1:

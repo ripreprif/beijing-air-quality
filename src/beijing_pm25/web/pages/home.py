@@ -4,7 +4,7 @@ import streamlit as st
 
 from beijing_pm25.web.charts import plot_benchmark_metric_bars
 from beijing_pm25.web.state import (
-    ALL_SIX_MODELS,
+    ALL_MODELS,
     get_epa_metrics_df,
     get_leaderboard_df,
     get_loaded_models,
@@ -36,11 +36,11 @@ def render_home_page() -> None:
         title="Sistem Prediksi Kualitas Udara Beijing (PM2.5)",
         subtitle_html=(
             "Platform analitik dan inferensi untuk meramalkan konsentrasi <strong>PM2.5 (µg/m³) satu jam ke depan</strong> "
-            "secara bebas kebocoran data (<em>Zero Data Leakage</em>), membandingkan <strong>6 arsitektur Machine Learning "
+            "secara bebas kebocoran data (<em>Zero Data Leakage</em>), membandingkan <strong>7 arsitektur Machine Learning "
             "dan Foundation Model Deep Learning</strong> dengan pemuatan memori <em>On-Demand Lazy Loading</em>."
         ),
         tags=[
-            f"{len(ALL_SIX_MODELS)} Model Teruji",
+            f"{len(ALL_MODELS)} Model Teruji",
             "43.800 Jam Sensor (2010–2014)",
             f"Alarm >150 Tertinggi: {best_alarm_val:.2f}% ({best_alarm_model})",
             "Standar 6-Kategori US EPA",
@@ -52,17 +52,17 @@ def render_home_page() -> None:
     with c1:
         st.metric(
             label="Model Tersedia",
-            value=f"{len(ALL_SIX_MODELS)} Model",
+            value=f"{len(ALL_MODELS)} Model",
             delta=f"{len(get_loaded_models())} aktif di RAM",
             delta_color="off",
-            help="4 Pipeline Scikit-Learn + 1 Foundation Model PyTorch (TimesFM v3.0) + 1 Causal Persistence Baseline.",
+            help="4 Pipeline Scikit-Learn + 2 Varian Foundation Model PyTorch (TimesFM v3.0 Zero-Shot & + Kovariat) + 1 Causal Persistence Baseline.",
         )
     with c2:
         st.metric(
             label="Juara MAE (Test 2014)",
             value=best_mae_model,
             delta=f"MAE {best_mae_val:.3f} µg/m³ (#1)",
-            help="HistGradientBoosting mencapai rata-rata kesalahan absolut terendah sepanjang 8.661 jam asli tahun 2014.",
+            help=f"{best_mae_model} mencapai rata-rata kesalahan absolut terendah sepanjang 8.661 jam asli tahun 2014.",
         )
     with c3:
         st.metric(
@@ -104,10 +104,10 @@ def render_home_page() -> None:
             ),
             (
                 "03",
-                "Komparasi 6 Arsitektur",
+                "Komparasi 7 Arsitektur",
                 "Membandingkan <strong>Naive Persistence</strong>, <strong>Ridge</strong>, <strong>DecisionTree</strong>, "
-                "<strong>RandomForest</strong>, <strong>HistGradientBoosting</strong>, serta Foundation Model 330M parameter "
-                "<strong>TimesFM v3.0</strong> dari Google Research.",
+                "<strong>RandomForest</strong>, <strong>HistGradientBoosting</strong>, serta 2 varian Foundation Model "
+                "330M parameter <strong>TimesFM v3.0 (Zero-Shot &amp; + Kovariat)</strong> dari Google Research.",
             ),
             (
                 "04",
@@ -119,10 +119,10 @@ def render_home_page() -> None:
         columns=4,
     )
 
-    # Row 3: Quick Visual Snapshot of the 6 Models
+    # Row 3: Quick Visual Snapshot of the 7 Models
     render_section_header(
         eyebrow="RINGKASAN PERFORMA TEST 2014",
-        title="Peringkat Akurasi 6 Model pada Data Uji",
+        title="Peringkat Akurasi 7 Model pada Data Uji",
         subtitle="Perbandingan langsung rata-rata kesalahan absolut (MAE) dan sensitivitas kesalahan besar (RMSE) pada 8.661 jam asli.",
     )
     fig_bars = plot_benchmark_metric_bars(leaderboard_df)
@@ -154,14 +154,14 @@ def render_home_page() -> None:
         (
             "MODUL 02 · BENCHMARK",
             "Tentang Model & Evaluasi",
-            "Bandingkan cara kerja dan keunggulan keenam model, inspeksi tabel komparasi metrik dengan sorotan pemenang otomatis, dan analisis kurva Aktual vs Prediksi pada episode 2014.",
+            "Bandingkan cara kerja dan keunggulan ketujuh model, inspeksi tabel komparasi metrik dengan sorotan pemenang otomatis, dan analisis kurva Aktual vs Prediksi pada episode 2014.",
             "models-benchmark",
             "Buka Model & Evaluasi",
         ),
         (
             "MODUL 03 · INTERAKTIF",
             "Uji Coba Ramal (Playground)",
-            "Pilih skenario historis nyata atau modifikasi parameter cuaca secara bebas (Simulasi What-If), aktifkan 1 hingga 6 model secara lazy-load, dan lihat status peringatan EPA.",
+            "Pilih skenario historis nyata atau modifikasi parameter cuaca secara bebas (Simulasi What-If), aktifkan 1 hingga 7 model secara lazy-load, dan lihat status peringatan EPA.",
             "forecasting-playground",
             "Buka Uji Coba Ramal",
         ),
