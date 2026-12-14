@@ -2,8 +2,11 @@
 
 from dataclasses import dataclass
 from html import escape
+from pathlib import Path
 
 import streamlit as st
+
+IQAIR_GUIDE_IMAGE_PATH: Path = Path(__file__).resolve().parent / "assets" / "iqair_us_china_pm25_guide.jpg"
 
 
 @dataclass(frozen=True)
@@ -2125,6 +2128,32 @@ def render_epa_reference_grid() -> None:
             """
         )
     _render_html(f'<div class="lg-grid-shell"><div class="lg-epa-grid">{"".join(tiles)}</div></div>')
+
+
+def render_air_quality_guide_image() -> None:
+    """Renders the IQAir US EPA vs China (Beijing) PM2.5 threshold comparison guide image."""
+    if not IQAIR_GUIDE_IMAGE_PATH.exists():
+        render_epa_reference_grid()
+        return
+
+    _, mid_col, _ = st.columns([0.08, 0.84, 0.08])
+    with mid_col:
+        st.image(
+            str(IQAIR_GUIDE_IMAGE_PATH),
+            caption=(
+                "Perbandingan Ambang Batas PM2.5 (µg/m³): US AQI (US EPA 2024), China AQI (Beijing), "
+                "dan Pedoman WHO 2024 (0–5.0 µg/m³) · Sumber: IQAir"
+            ),
+            width="stretch",
+        )
+    render_callout_card(
+        label="Sumber: IQAir · Perbandingan Standar US EPA vs Tiongkok (Beijing)",
+        body_html=(
+            "Label status kesehatan otomatis pada sistem ini mengikuti standar <strong>US EPA PM2.5 (2024)</strong> "
+            "yang lebih ketat (sesuai stasiun pemantau Kedubes AS Beijing), sedangkan kolom <strong>China PM2.5 / "
+            "China AQI</strong> menunjukkan ambang batas resmi Tiongkok sebagai konteks lokal Beijing."
+        ),
+    )
 
 
 def render_telemetry_bar(items: list[tuple[str, str]]) -> None:

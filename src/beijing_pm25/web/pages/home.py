@@ -10,7 +10,7 @@ from beijing_pm25.web.state import (
     get_loaded_models,
 )
 from beijing_pm25.web.ui import (
-    render_epa_reference_grid,
+    render_air_quality_guide_image,
     render_hero_banner,
     render_html_block,
     render_section_header,
@@ -128,13 +128,16 @@ def render_home_page() -> None:
     fig_bars = plot_benchmark_metric_bars(leaderboard_df)
     st.plotly_chart(fig_bars, width="stretch", theme=None)
 
-    # Row 4: US EPA Air Quality Status Reference
+    # Row 4: Air Quality Status Guide — US EPA vs China (Beijing) via IQAir
     render_section_header(
         eyebrow="STANDAR KESELAMATAN PUBLIK",
-        title="Indikator Status Kualitas Udara (US EPA PM2.5)",
-        subtitle="Rentang konsentrasi PM2.5 dan panduan tindakan kesehatan yang diterapkan otomatis pada hasil ramalan.",
+        title="Panduan Kualitas Udara PM2.5: Standar US EPA vs Tiongkok (Beijing)",
+        subtitle=(
+            "Perbandingan ambang batas PM2.5 (µg/m³) antara US EPA (diterapkan otomatis pada hasil ramalan sistem), "
+            "standar nasional Tiongkok untuk konteks lokal Beijing, serta pedoman WHO 2024."
+        ),
     )
-    render_epa_reference_grid()
+    render_air_quality_guide_image()
 
     # Row 5: Interactive Navigation Guide
     render_section_header(
