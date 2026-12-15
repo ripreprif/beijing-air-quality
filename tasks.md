@@ -190,3 +190,60 @@ Dokumen ini menyusun dan merekam pelaksanaan rencana kerja lengkap berdasarkan m
 - [ ] Run `streamlit run app.py` and verify that existing charts, sidebar controls, and forecasting outputs work identically with zero console warnings.
 - [ ] Visually check that the eye lands in order: **Title/Scope -> Key KPIs -> Forecast Chart -> Concise Takeaways** (no competing boxes or walls of text).
 - [ ] Commit with Conventional Commits (`refactor(ui): simplify hero, flatten prose cards, and refine typography`).
+---
+
+# TASKS: Multi-Horizon Forecasting (6-Hour Ahead)
+
+Target: Menambah pipeline peramalan Beijing PM2.5 dari 1-step (`HORIZON_HOURS = 1`, jam `t`) menjadi 6-step (`HORIZON_H6 = 6`, jam `t` hingga `t+5`) di `beijingpm25new.ipynb`, paket `src/beijing_pm25/`, dan UI Streamlit dengan tetap mempertahankan kode/artefak 1-jam yang sudah ada, tata letak 7-bagian `mlops-prototyping`, integritas *chronological split*, serta *zero data leakage*.
+Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu user setiap satu Phase selesai untuk menunggu `accept`** sebelum lanjut ke Phase berikutnya.
+
+---
+
+## Phase 1: Isolasi Workspace & Konfigurasi *(Selesai)*
+- [x] ~~Tambahkan konstanta `HORIZON_H6 = 6` pada sel `3. Configs` (`tags=["parameters"]`) di `beijingpm25new.ipynb` serta pada `configs/config.yaml` & `src/beijing_pm25/config.py` tanpa mengubah jalur default `HORIZON_HOURS = 1`.~~
+- [x] ~~Siapkan direktori output terisolasi di bawah `artifacts/` untuk model dan laporan evaluasi 6-jam (`artifacts/h6/models/` dan `artifacts/h6/reports/`) agar seluruh artefak 1-jam di `artifacts/` tetap utuh dan `git status` tetap bersih sesuai kontrak `AGENTS.md`.~~
+
+## Phase 2: Preprocessing & Target Engineering `(N, 6)` (Anti-Leakage)
+- [ ] Pertahankan urutan eksekusi ketat **Split Dulu, Baru Imputasi Kausal & Windowing**:
+  - Train: `2010-01-02 00:00:00` s.d. `2012-12-31 23:00:00` (interpolasi linier internal Train)
+  - Validation: `2013-01-01 00:00:00` s.d. `2013-12-31 23:00:00` (*causal forward-fill*)
+  - Final Test: `2014-01-01 00:00:00` s.d. `2014-12-31 23:00:00` (*causal forward-fill*)
+- [ ] Perluas fungsi `build_supervised_windows(..., lookback=24, horizon=1)` (default `1` agar *backward-compatible*) untuk mendukung `horizon=6` di masing-masing split:
+  - Input `X_df`: tetap `24 jam × 19 fitur = 456 kolom lag` (`t-24` s.d. `t-1`), mematuhi *Serving Feature Boundary* (0 fitur/target jam `t..t+5` di dalam `X_df`, tetap memanfaatkan `prev_scaled_frame` 24 jam terakhir secara kausal di awal Val & Test).
+  - Target `y_raw` & `y_scaled`: ubah menjadi matriks 2D 6 langkah (`[pm2.5[t], ..., pm2.5[t+5]]`) berdimensi `(N, 6)`.
+  - Masker observasi `is_observed`: perluas menjadi matriks boolean 2D `(N, 6)` (`[is_observed[t], ..., is_observed[t+5]]`) agar evaluasi tidak menilai hasil `ffill` sensor mati.
+- [ ] Potong `5` baris terakhir (`[: -(horizon - 1)]`, yaitu jam `19:00..23:00` tiap `31 Desember`) pada setiap split secara independen sehingga target Train tidak pernah bocor ke `2013` dan Validation tidak pernah bocor ke `2014` (`Val` & `Test` masing-masing menghasilkan `8.755` jendela).
+- [ ] Saring sampel latihan bersih (`train_clean_mask_h6`) hanya pada jendela dengan `is_observed_h6.all(axis=1)` dan `max_window_gap <= MAX_ALLOWED_TRAIN_GAP` (`24` jam) agar model tidak belajar dari garis interpolasi panjang.
+- [ ] Perbarui helper `inverse_pm25` agar mendukung bentuk 1D `(N,)` maupun 2D `(N, 6)` menggunakan `target_scaler` yang di-*fit* murni pada Train, lalu verifikasi ketat dengan `assert` (`X_train_h6_df.shape[1] == 456`, `y_train_h6.shape[1] == 6`, `0 NaN`, dan tidak ada timestamp target yang melompat lintas tahun).
+
+## Phase 3: Penyesuaian Baseline & Model ML Tabular (`sklearn.pipeline.Pipeline`)
+- [ ] **Naive Persistence Baseline (`H=6`):** Ulang nilai aktual/kausal terakhir `pm2.5[t-1]` sebanyak 6 kolom (`np.tile(y_t_minus_1[:, None], (1, 6))`) sebagai prediksi datar untuk `H+1` s.d. `H+6`.
+- [ ] **DummyMean Baseline (`H=6`):** Latih `DummyRegressor(strategy="mean")` di dalam `Pipeline` pada `y_train_h6` `(N_train, 6)` sebagai batas kontrol rata-rata Train.
+- [ ] **Linear & Tree Models (Native Multi-Output di dalam `Pipeline`):**
+  - Latih `Ridge(**RIDGE_PARAMS)`, `DecisionTreeRegressor(**DT_PARAMS)`, dan `RandomForestRegressor(**RF_PARAMS)` langsung menggunakan `X_train_h6_df` `(N_train, 456)` dan `y_train_h6` `(N_train, 6)`.
+- [ ] **Gradient Boosting (Wrapped Multi-Output di dalam `Pipeline`):**
+  - Bungkus `HistGradientBoostingRegressor(**HGB_PARAMS)` dengan `sklearn.multioutput.MultiOutputRegressor(..., n_jobs=-1)` sebagai tahap `"regressor"` di dalam `Pipeline` untuk melatih 6 model spesialis (`H+1`..`H+6`) secara paralel.
+- [ ] Catat run `H=6` ke SQLite MLflow (`sqlite:///mlflow.db`) dan simpan seluruh `Pipeline` terlatih beserta bundel `hourly_preprocessor` (`MinMaxScaler` + `OneHotEncoder`) dan `target_scaler` ke `artifacts/h6/models/`.
+
+## Phase 4: Penyesuaian `TimesFM v3.0` Multi-Horizon (Eksekusi Inferensi via Google Colab Runtime GPU T4)
+- [ ] Gunakan `TimesFM3Forecaster` (`google/timesfm-3.0-pytorch`) dengan `context_len=512` dan argumen `horizon=6` pada `forecaster.predict_batch(..., horizon=6, return_quantiles=True, make_positive=True, use_znorm=True)`.
+- [ ] **Audit Kovariat Masa Depan (100% Anti-Leakage sesuai API `TimesFM3Forecaster`):**
+  - *Varian Univariat Zero-Shot (`H=6`):* `include_covariates=False`, murni histori `pm2.5` sepanjang `512` jam (`t-512` s.d. `t-1`).
+  - *Opsi A — Kovariat Kausal Penuh (Strict No-Leakage):* `past_only_covariates` berukuran `(12, 512)` untuk 12 fitur cuaca & arah angin historis s.d. `t-1` + `past_future_covariates` berukuran `(4, 518)` khusus 4 fitur siklus kalender deterministik (`hour_sin`, `hour_cos`, `month_sin`, `month_cos`) sepanjang `512 + 6 = 518` langkah.
+  - *Opsi B — Oracle Upper-Bound (Opsional / Pembanding Teoretis Terpisah):* Bila menguji cuaca aktual hingga `t+5`, pisahkan tegas dari leaderboard operasional dengan label eksplisit `Oracle Covariates (Upper-Bound)`.
+- [ ] Siapkan skrip/notebook mandiri yang siap dijalankan di **Google Colab Runtime GPU T4** untuk mengekspor prediksi `(8755, 6)` + kuantil `P10`/`P90` Validation (2013) dan Test (2014) ke file Parquet di `artifacts/h6/`, lalu muat dan verifikasi dimensi `(8755, 6)` di proyek lokal.
+
+## Phase 5: Evaluasi Per-Horizon (`H+1..H+6`) & Pembaruan UI Streamlit (`streamlit_app.py`)
+- [ ] Perbarui fungsi evaluasi di notebook & `src/beijing_pm25/domain/metrics.py` untuk menghitung metrik regresi (`MAE`, `RMSE`, `MedAE`, `R²`, `sMAPE`, `Skill_vs_Naive`) serta metrik peringatan dini EPA (`6-Class Acc`, `Alarm >150 Acc & F1`) dengan menyaring `is_observed_h6[:, k] == True` pada dua level:
+  - **Per-Horizon:** Skor terpisah untuk `H+1`, `H+2`, `H+3`, `H+4`, `H+5`, dan `H+6` (kurva degradasi akurasi seiring bertambahnya jarak waktu ramalan).
+  - **Agregat Multi-Horizon:** Rata-rata keseluruhan 6 jam ke depan.
+- [ ] Ekspor tabel metrik perbandingan (CSV/JSON) dan lintasan prediksi Test 2014 (Parquet) ke `artifacts/h6/reports/` agar dibaca langsung oleh UI Streamlit tanpa inferensi ulang.
+- [ ] Perbarui komponen pada `src/beijing_pm25/web/` (`state.py`, `charts.py`, `pages/`) yang dijalankan melalui `uv run streamlit run streamlit_app.py`:
+  - Tambahkan *selector/toggle* mode ramalan (`1 Jam (t)` vs `6 Jam (t s.d. t+5)`) dengan tetap mempertahankan `@st.cache_resource` lazy-loading per model.
+  - Tambahkan grafik lintasan ramalan *fan/trajectory* 6 titik ke depan (garis putus-putus + pita kuantil `P10–P90` untuk TimesFM) bersanding dengan garis aktual PM2.5 dan garis ambang bahaya EPA.
+  - Tambahkan tabel dan grafik perbandingan kurva degradasi error (`MAE` & `RMSE`) dari `H+1` sampai `H+6` antar-model.
+
+## Phase 6: Verifikasi Akhir & Kesiapan Rilis
+- [ ] Lakukan *sanity check* end-to-end pada Validation (2013) dan Final Test (2014): pastikan `H=1` dan `H=6` sama-sama berjalan bersih, bebas kebocoran scaler/imputasi/kovariat, dan hasil `H+1` konsisten dengan benchmark 1-jam.
+- [ ] Jalankan validasi kualitas paket sesuai `AGENTS.md`: eksekusi penuh `beijingpm25new.ipynb` dari atas ke bawah, `uv run ruff format --check`, `uv run ruff check src tests`, `uv run ty check src`, `uv run pytest`, dan `uv build`.
+- [ ] Rapikan kode dan tunggu instruksi eksplisit user sebelum melakukan `git commit` bertahap (`feat(pipeline): support 6-hour multi-horizon target windowing`, `feat(ui): add 6-hour forecast trajectory and horizon degradation charts`).
