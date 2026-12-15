@@ -22,11 +22,9 @@ from beijing_pm25.web.state import (
     get_timesfm_ablation_df,
 )
 from beijing_pm25.web.ui import (
-    render_callout_card,
     render_html_block,
     render_page_header,
     render_section_header,
-    render_telemetry_bar,
 )
 
 EPISODE_PRESETS: dict[str, tuple[date, date, str]] = {
@@ -96,22 +94,12 @@ def render_models_benchmark_page() -> None:
     ablation_df = get_timesfm_ablation_df()
 
     render_page_header(
-        eyebrow="MODUL 02 · MODELING & EVALUATION",
-        title="Tentang Model & Evaluasi Performa (Benchmark)",
-        subtitle_html=(
-            "Evaluasi dilakukan secara adil dan bebas kebocoran data pada <strong>8.661 jam observasi sensor asli</strong> "
-            "(<code>is_observed == True</code>) sepanjang tahun uji penuh 2014."
-        ),
-        meta_chips=[
-            f"{len(ALL_MODELS)} Arsitektur Teruji",
-            "Test Set Penuh 2014",
-            "Metrik Error + Akurasi EPA",
-        ],
+        title="Model & Evaluasi",
+        subtitle="7 model diuji pada 8.661 jam observasi asli tahun 2014.",
     )
 
     # Section 1: Concise Explanation of All 7 Models via st.tabs
     render_section_header(
-        eyebrow="PROFIL ARSITEKTUR",
         title=f"Cara Kerja, Keunggulan, & Trade-off Ke-{len(ALL_MODELS)} Model",
         subtitle="Pilih tab model di bawah untuk meninjau metrik utama, mekanisme prediksi, keunggulan, dan keterbatasannya.",
     )
@@ -128,29 +116,23 @@ def render_models_benchmark_page() -> None:
             m4.metric("Waktu Inferensi Test", f"{float(row['Infer Test (s)']):.3f} dtk")
 
             alarm_acc = float(epa_row["Alarm >150 Acc (%)"])
+            st.caption(f"{spec['family']} · {spec['complexity']} · Akurasi Alarm >150 µg/m³: {alarm_acc:.2f}%")
             render_html_block(
                 f"""
-                <section class="lg-spec-card">
-                    <div class="lg-spec-meta">
-                        <span class="lg-glass-chip">{escape(spec["family"])}</span>
-                        <span class="lg-glass-chip">{escape(spec["complexity"])}</span>
-                        <span class="lg-glass-chip">Akurasi Alarm &gt;150 µg/m³: {alarm_acc:.2f}%</span>
+                <div class="lg-spec-grid">
+                    <div class="lg-spec-pane">
+                        <div class="lg-spec-label">Cara Kerja</div>
+                        <p class="lg-spec-body">{escape(spec["how_it_works"])}</p>
                     </div>
-                    <div class="lg-spec-grid">
-                        <div class="lg-spec-pane">
-                            <div class="lg-spec-label">Cara Kerja</div>
-                            <p class="lg-spec-body">{escape(spec["how_it_works"])}</p>
-                        </div>
-                        <div class="lg-spec-pane is-pro">
-                            <div class="lg-spec-label">Keunggulan Utama</div>
-                            <p class="lg-spec-body">{escape(spec["pros"])}</p>
-                        </div>
-                        <div class="lg-spec-pane is-con">
-                            <div class="lg-spec-label">Keterbatasan &amp; Trade-off</div>
-                            <p class="lg-spec-body">{escape(spec["cons"])}</p>
-                        </div>
+                    <div class="lg-spec-pane is-pro">
+                        <div class="lg-spec-label">Keunggulan Utama</div>
+                        <p class="lg-spec-body">{escape(spec["pros"])}</p>
                     </div>
-                </section>
+                    <div class="lg-spec-pane is-con">
+                        <div class="lg-spec-label">Keterbatasan &amp; Trade-off</div>
+                        <p class="lg-spec-body">{escape(spec["cons"])}</p>
+                    </div>
+                </div>
                 """
             )
 
@@ -227,7 +209,6 @@ def render_models_benchmark_page() -> None:
 
     # Section 2: Highlighted Performance Comparison Table & Bar Chart
     render_section_header(
-        eyebrow="PAPAN PERINGKAT TEST 2014",
         title="Tabel Komparasi Performa Seluruh Model",
         subtitle="Sel bernuansa hijau menandakan skor terbaik pada setiap metrik (error & inferensi: makin kecil makin baik; R², Skill, & Akurasi: makin besar makin baik).",
     )
@@ -273,7 +254,6 @@ def render_models_benchmark_page() -> None:
 
     # Section 3: Interactive Actual vs Predicted Curve Explorer
     render_section_header(
-        eyebrow="INSPEKSI KURVA PER JAM",
         title="Grafik Interaktif: Data Aktual Sensor vs Prediksi Model",
         subtitle="Uji respons tiap model pada episode badai kabut asap, sapuan angin Barat Laut, maupun rentang kustom 2014.",
     )
@@ -311,12 +291,7 @@ def render_models_benchmark_page() -> None:
         with opt_c2:
             separate_view = st.toggle("Pisahkan Subplot per Model", value=False)
 
-    render_telemetry_bar(
-        [
-            ("Rentang Aktif", f"{start_d.strftime('%d %b %Y')} – {end_d.strftime('%d %b %Y')}"),
-            ("Konteks Episode", preset_desc),
-        ]
-    )
+    st.caption(f"{start_d.strftime('%d %b %Y')} – {end_d.strftime('%d %b %Y')} · {preset_desc}")
 
     if not selected_models:
         st.warning("Pilih minimal 1 model di atas untuk menampilkan grafik perbandingan kurva.")
@@ -366,14 +341,12 @@ def render_models_benchmark_page() -> None:
         delta_color="off",
     )
     with d3:
-        render_callout_card(
-            label="Diagnosis Rezim Otomatis",
-            body_html=f"{escape(diag.explanation)} <strong>(Juara RMSE: {escape(diag.rmse_winner)})</strong>",
-        )
+        st.markdown(f"**Diagnosis Rezim**\n\n{diag.explanation} **(Juara RMSE: {diag.rmse_winner})**")
 
     render_section_header(
         title="Peringkat Lokal Model Terpilih",
         subtitle="Skor MAE dan RMSE dihitung hanya pada jam observasi sensor asli dalam rentang tanggal aktif.",
+        level=3,
     )
     st.dataframe(
         local_lb.style.highlight_min(

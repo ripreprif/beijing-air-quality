@@ -5,6 +5,7 @@ from html import escape
 import streamlit as st
 
 from beijing_pm25.web.pages.data_overview import render_data_overview_page
+from beijing_pm25.web.pages.glossary import render_glossary_page
 from beijing_pm25.web.pages.home import render_home_page
 from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page
 from beijing_pm25.web.pages.playground import render_playground_page
@@ -46,11 +47,8 @@ def _render_sidebar_memory_panel() -> None:
         render_html_block(
             """
             <div class="lg-sidebar-brand">
-                <div class="lg-sidebar-eyebrow">BEIJING AIR QUALITY</div>
-                <div class="lg-sidebar-title">PM2.5 Forecast Studio</div>
-                <div class="lg-sidebar-sub">
-                    Sistem prediksi kualitas udara per jam dan peringatan dini standar US EPA.
-                </div>
+                <div class="lg-sidebar-title">PM2.5 Beijing</div>
+                <div class="lg-sidebar-sub">Prakiraan per jam · standar US EPA</div>
             </div>
             """
         )
@@ -78,19 +76,9 @@ def _render_sidebar_memory_panel() -> None:
             st.session_state["loaded_models"] = set()
             st.rerun()
 
-        render_html_block(
-            """
-            <div class="lg-sidebar-meta">
-                <div><strong>Arsitektur:</strong> mlops-industrialization</div>
-                <div><strong>Dataset:</strong> Beijing PM2.5 (2010–2014)</div>
-                <div><strong>Evaluasi:</strong> Kronologis · Zero Leakage</div>
-            </div>
-            """
-        )
-
 
 def run_app() -> None:
-    """Configures wide layout, navigation across 4 pages, and executes the active page."""
+    """Configures wide layout, navigation across 5 pages, and executes the active page."""
     st.set_page_config(
         page_title="Prediksi Kualitas Udara Beijing (PM2.5)",
         page_icon=":material/air:",
@@ -124,14 +112,24 @@ def run_app() -> None:
         icon=":material/tune:",
         url_path="forecasting-playground",
     )
+    page_glossary = st.Page(
+        render_glossary_page,
+        title="Glosarium",
+        icon=":material/menu_book:",
+        url_path="glosarium",
+    )
 
     st.session_state["_nav_pages"] = {
         "beranda": page_home,
         "data-eda": page_data,
         "models-benchmark": page_bench,
         "forecasting-playground": page_playground,
+        "glosarium": page_glossary,
     }
 
-    nav = st.navigation([page_home, page_data, page_bench, page_playground], position="sidebar")
+    nav = st.navigation(
+        [page_home, page_data, page_bench, page_playground, page_glossary],
+        position="sidebar",
+    )
     nav.run()
     _render_sidebar_memory_panel()

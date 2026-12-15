@@ -98,6 +98,7 @@ def test_streamlit_all_other_pages_and_playground_submit() -> None:
             "from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page\n"
             "render_models_benchmark_page()"
         ),
+        "glossary": ("from beijing_pm25.web.pages.glossary import render_glossary_page\nrender_glossary_page()"),
     }
     for script in page_scripts.values():
         at_page = AppTest.from_string(script, default_timeout=30)
@@ -244,3 +245,47 @@ def test_playground_pure_blind_train_only_mode_with_date_and_hour() -> None:
     assert res["target_ts"] == pd.Timestamp("2014-10-12 06:00:00")
     assert "HistGradientBoosting (Train Only)" in res["preds_map"]
     assert len(res["day_df"]) == 24
+
+
+def test_glossary_parser_loads_all_categories_and_terms_cleanly() -> None:
+    """Verifies GLOSARIUM.md parsing returns all 7 categories with clean plain-text cells."""
+    from beijing_pm25.web.pages.glossary import build_category_table_html, load_glossary_df
+
+    df = load_glossary_df()
+    assert len(df) >= 90
+    assert df["Kategori"].nunique() == 7
+    assert list(df.columns) == [
+        "Kategori",
+        "Istilah",
+        "Kepanjangan / Konteks",
+        "Maksud / Pengertian",
+        "Peran di Proyek",
+    ]
+    for col in df.columns:
+        assert not df[col].astype(str).str.contains(r"\$\$|\$|\*\*", regex=True).any()
+
+    first_cat = str(df["Kategori"].iloc[0])
+    cat_df = df[df["Kategori"] == first_cat]
+    table_html = build_category_table_html(first_cat, 1, cat_df, query="MLOps")
+    assert 'class="lg-glossary-cat-row"' in table_html
+    assert 'colspan="4" scope="colgroup"' in table_html
+    assert table_html.index("lg-glossary-cat-row") < table_html.index("lg-glossary-head-row")
+    assert table_html.index("lg-glossary-head-row") < table_html.index("<tbody>")
+    assert f"{len(cat_df)} istilah" in table_html
+    assert '<mark class="lg-gl-mark">MLOps</mark>' in table_html
+
+    # Verify headless Streamlit glossary page renders grouped category tables cleanly and filters properly
+    at_gl = AppTest.from_string(
+        "from beijing_pm25.web.pages.glossary import render_glossary_page\nrender_glossary_page()",
+        default_timeout=30,
+    )
+    at_gl.run()
+    assert not at_gl.exception
+    cat_table_blocks = [md.value for md in at_gl.markdown if "lg-glossary-table" in md.value]
+    assert len(cat_table_blocks) == 7
+
+    at_gl.text_input[0].input("TimesFM").run()
+    assert not at_gl.exception
+    filtered_blocks = [md.value for md in at_gl.markdown if "lg-glossary-table" in md.value]
+    assert 1 <= len(filtered_blocks) < 7
+    assert any('<mark class="lg-gl-mark">TimesFM</mark>' in block for block in filtered_blocks)
