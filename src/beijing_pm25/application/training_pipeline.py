@@ -15,9 +15,11 @@ from beijing_pm25.domain.features import (
     build_hourly_preprocessor,
     build_supervised_windows,
     build_timesfm_causal_panel,
+    build_train_clean_mask,
     clean_raw_sensor_frame,
     engineer_deterministic_features,
     impute_pm25_causally,
+    inverse_pm25,
     prepare_timesfm_rolling_queries,
     split_chronologically,
 )
@@ -185,7 +187,11 @@ class TrainingOrchestrator:
                 prev_meta_frame=va_imp,
             )
 
-            clean_mask = train_pkg.is_observed & (train_pkg.max_window_gap <= self._cfg.splits.max_allowed_train_gap)
+            clean_mask = build_train_clean_mask(
+                train_pkg.is_observed,
+                train_pkg.max_window_gap,
+                max_allowed_train_gap=self._cfg.splits.max_allowed_train_gap,
+            )
             x_train_df = train_pkg.X_df.loc[clean_mask].copy()
             y_train = train_pkg.y_scaled[clean_mask]
             y_train_raw = train_pkg.y_raw[clean_mask]
@@ -217,7 +223,7 @@ class TrainingOrchestrator:
             )
 
             def inv_target(arr: np.ndarray) -> np.ndarray:
-                return target_scaler.inverse_transform(np.asarray(arr).reshape(-1, 1)).ravel()
+                return inverse_pm25(arr, target_scaler)
 
             for idx, (name, pipe) in enumerate(candidates.items(), start=1):
                 t0 = time.perf_counter()

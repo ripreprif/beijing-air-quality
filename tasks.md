@@ -203,18 +203,18 @@ Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu us
 - [x] ~~Tambahkan konstanta `HORIZON_H6 = 6` pada sel `3. Configs` (`tags=["parameters"]`) di `beijingpm25new.ipynb` serta pada `configs/config.yaml` & `src/beijing_pm25/config.py` tanpa mengubah jalur default `HORIZON_HOURS = 1`.~~
 - [x] ~~Siapkan direktori output terisolasi di bawah `artifacts/` untuk model dan laporan evaluasi 6-jam (`artifacts/h6/models/` dan `artifacts/h6/reports/`) agar seluruh artefak 1-jam di `artifacts/` tetap utuh dan `git status` tetap bersih sesuai kontrak `AGENTS.md`.~~
 
-## Phase 2: Preprocessing & Target Engineering `(N, 6)` (Anti-Leakage)
-- [ ] Pertahankan urutan eksekusi ketat **Split Dulu, Baru Imputasi Kausal & Windowing**:
-  - Train: `2010-01-02 00:00:00` s.d. `2012-12-31 23:00:00` (interpolasi linier internal Train)
-  - Validation: `2013-01-01 00:00:00` s.d. `2013-12-31 23:00:00` (*causal forward-fill*)
-  - Final Test: `2014-01-01 00:00:00` s.d. `2014-12-31 23:00:00` (*causal forward-fill*)
-- [ ] Perluas fungsi `build_supervised_windows(..., lookback=24, horizon=1)` (default `1` agar *backward-compatible*) untuk mendukung `horizon=6` di masing-masing split:
-  - Input `X_df`: tetap `24 jam × 19 fitur = 456 kolom lag` (`t-24` s.d. `t-1`), mematuhi *Serving Feature Boundary* (0 fitur/target jam `t..t+5` di dalam `X_df`, tetap memanfaatkan `prev_scaled_frame` 24 jam terakhir secara kausal di awal Val & Test).
-  - Target `y_raw` & `y_scaled`: ubah menjadi matriks 2D 6 langkah (`[pm2.5[t], ..., pm2.5[t+5]]`) berdimensi `(N, 6)`.
-  - Masker observasi `is_observed`: perluas menjadi matriks boolean 2D `(N, 6)` (`[is_observed[t], ..., is_observed[t+5]]`) agar evaluasi tidak menilai hasil `ffill` sensor mati.
-- [ ] Potong `5` baris terakhir (`[: -(horizon - 1)]`, yaitu jam `19:00..23:00` tiap `31 Desember`) pada setiap split secara independen sehingga target Train tidak pernah bocor ke `2013` dan Validation tidak pernah bocor ke `2014` (`Val` & `Test` masing-masing menghasilkan `8.755` jendela).
-- [ ] Saring sampel latihan bersih (`train_clean_mask_h6`) hanya pada jendela dengan `is_observed_h6.all(axis=1)` dan `max_window_gap <= MAX_ALLOWED_TRAIN_GAP` (`24` jam) agar model tidak belajar dari garis interpolasi panjang.
-- [ ] Perbarui helper `inverse_pm25` agar mendukung bentuk 1D `(N,)` maupun 2D `(N, 6)` menggunakan `target_scaler` yang di-*fit* murni pada Train, lalu verifikasi ketat dengan `assert` (`X_train_h6_df.shape[1] == 456`, `y_train_h6.shape[1] == 6`, `0 NaN`, dan tidak ada timestamp target yang melompat lintas tahun).
+## Phase 2: Preprocessing & Target Engineering `(N, 6)` (Anti-Leakage) *(Selesai)*
+- [x] ~~Pertahankan urutan eksekusi ketat **Split Dulu, Baru Imputasi Kausal & Windowing**:~~
+  - ~~Train: `2010-01-02 00:00:00` s.d. `2012-12-31 23:00:00` (interpolasi linier internal Train)~~
+  - ~~Validation: `2013-01-01 00:00:00` s.d. `2013-12-31 23:00:00` (*causal forward-fill*)~~
+  - ~~Final Test: `2014-01-01 00:00:00` s.d. `2014-12-31 23:00:00` (*causal forward-fill*)~~
+- [x] ~~Perluas fungsi `build_supervised_windows(..., lookback=24, horizon=1)` (default `1` agar *backward-compatible*) untuk mendukung `horizon=6` di masing-masing split:~~
+  - ~~Input `X_df`: tetap `24 jam × 19 fitur = 456 kolom lag` (`t-24` s.d. `t-1`), mematuhi *Serving Feature Boundary* (0 fitur/target jam `t..t+5` di dalam `X_df`, tetap memanfaatkan `prev_scaled_frame` 24 jam terakhir secara kausal di awal Val & Test).~~
+  - ~~Target `y_raw` & `y_scaled`: ubah menjadi matriks 2D 6 langkah (`[pm2.5[t], ..., pm2.5[t+5]]`) berdimensi `(N, 6)`.~~
+  - ~~Masker observasi `is_observed`: perluas menjadi matriks boolean 2D `(N, 6)` (`[is_observed[t], ..., is_observed[t+5]]`) agar evaluasi tidak menilai hasil `ffill` sensor mati.~~
+- [x] ~~Potong `5` baris terakhir (`[: -(horizon - 1)]`, yaitu jam `19:00..23:00` tiap `31 Desember`) pada setiap split secara independen sehingga target Train tidak pernah bocor ke `2013` dan Validation tidak pernah bocor ke `2014` (`Val` & `Test` masing-masing menghasilkan `8.755` jendela).~~
+- [x] ~~Saring sampel latihan bersih (`train_clean_mask_h6`) hanya pada jendela dengan `is_observed_h6.all(axis=1)` dan `max_window_gap <= MAX_ALLOWED_TRAIN_GAP` (`24` jam) agar model tidak belajar dari garis interpolasi panjang.~~
+- [x] ~~Perbarui helper `inverse_pm25` agar mendukung bentuk 1D `(N,)` maupun 2D `(N, 6)` menggunakan `target_scaler` yang di-*fit* murni pada Train, lalu verifikasi ketat dengan `assert` (`X_train_h6_df.shape[1] == 456`, `y_train_h6.shape[1] == 6`, `0 NaN`, dan tidak ada timestamp target yang melompat lintas tahun).~~
 
 ## Phase 3: Penyesuaian Baseline & Model ML Tabular (`sklearn.pipeline.Pipeline`)
 - [ ] **Naive Persistence Baseline (`H=6`):** Ulang nilai aktual/kausal terakhir `pm2.5[t-1]` sebanyak 6 kolom (`np.tile(y_t_minus_1[:, None], (1, 6))`) sebagai prediksi datar untuk `H+1` s.d. `H+6`.
