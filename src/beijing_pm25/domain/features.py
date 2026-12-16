@@ -66,6 +66,27 @@ class TimesFMRollingQueries:
     past_future_covariates: list[np.ndarray] | None
 
 
+@dataclass(frozen=True)
+class TimesFMH6ForecastArrays:
+    """Validated multi-horizon TimesFM v3.0 predictions and quantiles extracted from Parquet.
+
+    Attributes:
+        timestamps: Forecast origin timestamps ``t`` of length ``N`` (``8,755`` for full Val/Test).
+        y_pred: Point forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q10: 10th-percentile quantile forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q90: 90th-percentile quantile forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q50: Optional 50th-percentile quantile forecasts of shape ``(N, horizon)``.
+        inference_seconds: Total GPU/CPU inference runtime recorded in the Parquet file.
+    """
+
+    timestamps: pd.DatetimeIndex
+    y_pred: np.ndarray
+    q10: np.ndarray
+    q90: np.ndarray
+    q50: np.ndarray | None
+    inference_seconds: float
+
+
 def clean_raw_sensor_frame(
     raw_df: pd.DataFrame,
     features_cfg: FeaturesConfig | None = None,
@@ -519,28 +540,53 @@ def prepare_timesfm_rolling_queries(
 ) -> TimesFMRollingQueries:
     """Creates causal rolling-context windows of length ``context_len`` for TimesFM v3.0.
 
+    When ``horizon > 1`` (e.g. ``horizon=6``), trims the final ``horizon - 1`` timestamps of the
+    split independently so neither multi-step targets nor deterministic future calendar covariates
+    ``[t - context_len .. t + horizon - 1]`` ever cross into the next chronological split/year
+    (producing ``8,755`` windows for full 8,760-hour Validation and Test years).
+
     Args:
         panel: Continuous causal panel produced by ``build_timesfm_causal_panel``.
         split_start_dt: Start timestamp of the evaluation split.
         split_end_dt: End timestamp of the evaluation split.
         context_len: Historical context window length ending strictly at ``t - 1``.
-        horizon: Forecast horizon length (default ``1`` hour).
-        include_covariates: Whether to populate past-only weather and past-future calendar covariates.
+        horizon: Forecast horizon length (default ``1`` hour; set ``6`` for ``t..t+5``).
+        include_covariates: Whether to populate strict-causal past-only weather ``(12, context_len)``
+            and deterministic past-future calendar covariates ``(4, context_len + horizon)``.
         features_cfg: Optional feature schema configuration.
 
     Returns:
         Immutable ``TimesFMRollingQueries`` bundle.
 
     Raises:
-        ValueError: If ``split_start_dt`` has fewer than ``context_len`` preceding hours.
+        ValueError: If ``horizon < 1``, ``context_len < 1``, or split bounds lack required history.
     """
+    if context_len < 1:
+        raise ValueError(f"context_len must be >= 1, got {context_len}.")
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}.")
+
     cfg = features_cfg or FeaturesConfig()
     mask = (panel.index >= split_start_dt) & (panel.index <= split_end_dt)
     target_indices = np.flatnonzero(mask)
     if len(target_indices) == 0:
         raise ValueError(f"No timestamps found between {split_start_dt} and {split_end_dt}.")
+
+    tail_trim = horizon - 1
+    if tail_trim > 0:
+        if len(target_indices) <= tail_trim:
+            raise ValueError(
+                f"Split between {split_start_dt} and {split_end_dt} has only {len(target_indices)} rows, "
+                f"not enough for horizon={horizon}."
+            )
+        target_indices = target_indices[:-tail_trim]
+
     if int(target_indices[0]) < context_len:
         raise ValueError(f"First target index ({target_indices[0]}) is smaller than context_len ({context_len}).")
+    if int(target_indices[-1]) + horizon > len(panel):
+        raise ValueError(
+            f"Last target index ({target_indices[-1]}) + horizon ({horizon}) exceeds panel length ({len(panel)})."
+        )
 
     pm25_series = panel[cfg.target_col].to_numpy(dtype=np.float32)
     contexts: list[np.ndarray] = []
@@ -569,6 +615,65 @@ def prepare_timesfm_rolling_queries(
         contexts=contexts,
         past_only_covariates=po_list,
         past_future_covariates=pf_list,
+    )
+
+
+def extract_timesfm_h6_arrays(
+    frame: pd.DataFrame,
+    expected_timestamps: pd.DatetimeIndex | None = None,
+    horizon: int = 6,
+) -> TimesFMH6ForecastArrays:
+    """Validates and extracts ``(N, horizon)`` point and quantile arrays from a TimesFM H=6 Parquet DataFrame.
+
+    Args:
+        frame: DataFrame loaded from a Colab-generated ``artifacts/h6/timesfm3_*_h6_*.parquet`` file.
+        expected_timestamps: Optional ``DatetimeIndex`` to verify exact 1-to-1 timestamp alignment.
+        horizon: Expected multi-horizon step count (default ``6``).
+
+    Returns:
+        Validated ``TimesFMH6ForecastArrays`` with non-negative ``float32`` matrices of shape ``(N, horizon)``.
+
+    Raises:
+        ValueError: If required columns are missing, NaNs are present, or shapes/timestamps do not match.
+    """
+    pred_cols = [f"y_pred_h{step}" for step in range(1, horizon + 1)]
+    q10_cols = [f"q10_h{step}" for step in range(1, horizon + 1)]
+    q90_cols = [f"q90_h{step}" for step in range(1, horizon + 1)]
+    q50_cols = [f"q50_h{step}" for step in range(1, horizon + 1)]
+
+    missing = [c for c in (*pred_cols, *q10_cols, *q90_cols) if c not in frame.columns]
+    if missing:
+        raise ValueError(f"Missing required TimesFM H={horizon} columns: {missing}")
+
+    ts = pd.DatetimeIndex(frame.index)
+    if expected_timestamps is not None:
+        exp_ts = pd.DatetimeIndex(expected_timestamps)
+        if len(ts) != len(exp_ts) or not (ts == exp_ts).all():
+            raise ValueError(
+                f"TimesFM H={horizon} timestamps mismatch: got {len(ts)} rows ({ts.min()}..{ts.max()}), "
+                f"expected {len(exp_ts)} rows ({exp_ts.min()}..{exp_ts.max()})."
+            )
+
+    y_pred = np.clip(frame[pred_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q10 = np.clip(frame[q10_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q90 = np.clip(frame[q90_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q50 = (
+        np.clip(frame[q50_cols].to_numpy(dtype=np.float32), 0.0, None)
+        if all(c in frame.columns for c in q50_cols)
+        else None
+    )
+
+    if np.isnan(y_pred).any() or np.isnan(q10).any() or np.isnan(q90).any():
+        raise ValueError(f"TimesFM H={horizon} Parquet contains NaN values in point or quantile forecasts.")
+
+    infer_sec = float(frame["inference_seconds"].iloc[0]) if "inference_seconds" in frame.columns else 0.0
+    return TimesFMH6ForecastArrays(
+        timestamps=ts,
+        y_pred=y_pred,
+        q10=q10,
+        q90=q90,
+        q50=q50,
+        inference_seconds=infer_sec,
     )
 
 

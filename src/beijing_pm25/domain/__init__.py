@@ -2,6 +2,7 @@
 
 from beijing_pm25.domain.features import (
     SupervisedWindowPackage,
+    TimesFMH6ForecastArrays,
     TimesFMRollingQueries,
     build_full_cleaned_dataset,
     build_hourly_preprocessor,
@@ -10,6 +11,7 @@ from beijing_pm25.domain.features import (
     build_train_clean_mask,
     clean_raw_sensor_frame,
     engineer_deterministic_features,
+    extract_timesfm_h6_arrays,
     impute_pm25_causally,
     inverse_log_pm25,
     inverse_pm25,
@@ -35,6 +37,7 @@ from beijing_pm25.domain.models import (
 __all__ = [
     "RangeDiagnosis",
     "SupervisedWindowPackage",
+    "TimesFMH6ForecastArrays",
     "TimesFMRollingQueries",
     "build_candidate_pipelines",
     "build_full_cleaned_dataset",
@@ -49,6 +52,7 @@ __all__ = [
     "diagnose_date_range",
     "engineer_deterministic_features",
     "evaluate_epa_air_quality_alerts",
+    "extract_timesfm_h6_arrays",
     "impute_pm25_causally",
     "inverse_log_pm25",
     "inverse_pm25",

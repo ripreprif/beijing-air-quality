@@ -225,13 +225,13 @@ Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu us
   - ~~Bungkus `HistGradientBoostingRegressor(**HGB_PARAMS)` dengan `sklearn.multioutput.MultiOutputRegressor(..., n_jobs=-1)` sebagai tahap `"regressor"` di dalam `Pipeline` untuk melatih 6 model spesialis (`H+1`..`H+6`) secara paralel.~~
 - [x] ~~Catat run `H=6` ke SQLite MLflow (`sqlite:///mlflow.db`) dan simpan seluruh `Pipeline` terlatih beserta bundel `hourly_preprocessor` (`MinMaxScaler` + `OneHotEncoder`) dan `target_scaler` ke `artifacts/h6/models/`.~~
 
-## Phase 4: Penyesuaian `TimesFM v3.0` Multi-Horizon (Eksekusi Inferensi via Google Colab Runtime GPU T4)
-- [ ] Gunakan `TimesFM3Forecaster` (`google/timesfm-3.0-pytorch`) dengan `context_len=512` dan argumen `horizon=6` pada `forecaster.predict_batch(..., horizon=6, return_quantiles=True, make_positive=True, use_znorm=True)`.
-- [ ] **Audit Kovariat Masa Depan (100% Anti-Leakage sesuai API `TimesFM3Forecaster`):**
-  - *Varian Univariat Zero-Shot (`H=6`):* `include_covariates=False`, murni histori `pm2.5` sepanjang `512` jam (`t-512` s.d. `t-1`).
-  - *Opsi A — Kovariat Kausal Penuh (Strict No-Leakage):* `past_only_covariates` berukuran `(12, 512)` untuk 12 fitur cuaca & arah angin historis s.d. `t-1` + `past_future_covariates` berukuran `(4, 518)` khusus 4 fitur siklus kalender deterministik (`hour_sin`, `hour_cos`, `month_sin`, `month_cos`) sepanjang `512 + 6 = 518` langkah.
-  - *Opsi B — Oracle Upper-Bound (Opsional / Pembanding Teoretis Terpisah):* Bila menguji cuaca aktual hingga `t+5`, pisahkan tegas dari leaderboard operasional dengan label eksplisit `Oracle Covariates (Upper-Bound)`.
-- [ ] Siapkan skrip/notebook mandiri yang siap dijalankan di **Google Colab Runtime GPU T4** untuk mengekspor prediksi `(8755, 6)` + kuantil `P10`/`P90` Validation (2013) dan Test (2014) ke file Parquet di `artifacts/h6/`, lalu muat dan verifikasi dimensi `(8755, 6)` di proyek lokal.
+## Phase 4: Penyesuaian `TimesFM v3.0` Multi-Horizon (Eksekusi Inferensi via Google Colab Runtime GPU T4) *(Selesai)*
+- [x] ~~Gunakan `TimesFM3Forecaster` (`google/timesfm-3.0-pytorch`) dengan `context_len=512` dan argumen `horizon=6` pada `forecaster.predict_batch(..., horizon=6, return_quantiles=True, make_positive=True, use_znorm=True)`.~~
+- [x] ~~**Audit Kovariat Masa Depan (100% Anti-Leakage sesuai API `TimesFM3Forecaster`):**~~
+  - ~~*Varian Univariat Zero-Shot (`H=6`):* `include_covariates=False`, murni histori `pm2.5` sepanjang `512` jam (`t-512` s.d. `t-1`).~~
+  - ~~*Opsi A — Kovariat Kausal Penuh (Strict No-Leakage):* `past_only_covariates` berukuran `(12, 512)` untuk 12 fitur cuaca & arah angin historis s.d. `t-1` + `past_future_covariates` berukuran `(4, 518)` khusus 4 fitur siklus kalender deterministik (`hour_sin`, `hour_cos`, `month_sin`, `month_cos`) sepanjang `512 + 6 = 518` langkah.~~
+  - ~~*Opsi B — Oracle Upper-Bound:* Dikecualikan atas keputusan user demi menjaga protokol 100% *zero data leakage*.~~
+- [x] ~~Siapkan skrip/notebook mandiri (`colab_timesfm3_h6_t4.ipynb`) yang siap dijalankan di **Google Colab Runtime GPU T4** untuk mengekspor prediksi `(8755, 6)` + kuantil `P10`/`P90` Validation (2013) dan Test (2014) ke file Parquet di `artifacts/h6/`, lalu muat dan verifikasi dimensi `(8755, 6)` di proyek lokal.~~
 
 ## Phase 5: Evaluasi Per-Horizon (`H+1..H+6`) & Pembaruan UI Streamlit (`streamlit_app.py`)
 - [ ] Perbarui fungsi evaluasi di notebook & `src/beijing_pm25/domain/metrics.py` untuk menghitung metrik regresi (`MAE`, `RMSE`, `MedAE`, `R²`, `sMAPE`, `Skill_vs_Naive`) serta metrik peringatan dini EPA (`6-Class Acc`, `Alarm >150 Acc & F1`) dengan menyaring `is_observed_h6[:, k] == True` pada dua level:

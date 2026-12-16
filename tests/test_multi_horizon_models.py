@@ -20,6 +20,12 @@ from beijing_pm25.config import (
     RandomForestParams,
     SplitConfig,
 )
+from beijing_pm25.domain.features import (
+    build_timesfm_causal_panel,
+    engineer_deterministic_features,
+    extract_timesfm_h6_arrays,
+    prepare_timesfm_rolling_queries,
+)
 from beijing_pm25.domain.models import (
     build_candidate_pipelines,
     build_naive_persistence_predictions,
@@ -192,3 +198,78 @@ def test_training_orchestrator_run_multi_horizon_persists_isolated_h6_artifacts(
     parsed = build_parser().parse_args(["train", "--horizon", "6", "--skip-timesfm"])
     assert parsed.horizon == 6
     assert parsed.skip_timesfm is True
+
+
+def test_prepare_timesfm_rolling_queries_h6_strict_causal_covariates() -> None:
+    """TimesFM H=6 queries must trim 5 tail hours, keep past_only=(12, ctx) and past_future=(4, ctx+6)."""
+    dts = pd.date_range("2012-12-20 00:00:00", periods=600, freq="h")
+    n = len(dts)
+    base = pd.DataFrame(
+        {
+            "pm2.5": np.linspace(10.0, 200.0, n, dtype=np.float32),
+            "DEWP": np.full(n, -4.0),
+            "TEMP": np.full(n, 3.0),
+            "PRES": np.full(n, 1015.0),
+            "cbwd": [["NE", "NW", "SE", "cv"][i % 4] for i in range(n)],
+            "Iws": np.full(n, 6.0),
+            "Is": np.zeros(n, dtype=float),
+            "Ir": np.zeros(n, dtype=float),
+            "is_observed": np.ones(n, dtype=bool),
+            "gap_length": np.zeros(n, dtype=np.int32),
+        },
+        index=dts,
+    )
+    panel = build_timesfm_causal_panel(engineer_deterministic_features(base))
+
+    # Split covers last 48 hours of the panel; with horizon=6, last 5 hours must be trimmed -> 43 queries
+    split_start = str(dts[-48])
+    split_end = str(dts[-1])
+    q_uni = prepare_timesfm_rolling_queries(
+        panel, split_start, split_end, context_len=512, horizon=6, include_covariates=False
+    )
+    assert len(q_uni.contexts) == 43
+    assert q_uni.contexts[0].shape == (512,)
+    assert q_uni.past_only_covariates is None
+    assert q_uni.past_future_covariates is None
+    assert q_uni.timestamps[-1] == dts[-6]
+
+    q_cov = prepare_timesfm_rolling_queries(
+        panel, split_start, split_end, context_len=512, horizon=6, include_covariates=True
+    )
+    assert q_cov.past_only_covariates is not None
+    assert q_cov.past_future_covariates is not None
+    assert len(q_cov.past_only_covariates) == 43
+    assert q_cov.past_only_covariates[0].shape == (12, 512)
+    assert q_cov.past_future_covariates[0].shape == (4, 518)
+    assert q_cov.past_future_covariates[-1].shape == (4, 518)
+
+
+def test_extract_timesfm_h6_arrays_validates_schema_and_alignment() -> None:
+    """extract_timesfm_h6_arrays must validate (N, 6) point/quantile matrices, alignment, and NaNs."""
+    ts = pd.date_range("2014-01-01 00:00:00", periods=10, freq="h")
+    cols: dict[str, np.ndarray] = {}
+    for step in range(1, 7):
+        cols[f"y_pred_h{step}"] = np.full(10, 50.0 + step, dtype=np.float32)
+        cols[f"q10_h{step}"] = np.full(10, 30.0 + step, dtype=np.float32)
+        cols[f"q50_h{step}"] = np.full(10, 50.0 + step, dtype=np.float32)
+        cols[f"q90_h{step}"] = np.full(10, 80.0 + step, dtype=np.float32)
+    cols["inference_seconds"] = np.full(10, 123.4, dtype=np.float32)
+    df = pd.DataFrame(cols, index=ts)
+
+    arrs = extract_timesfm_h6_arrays(df, expected_timestamps=ts, horizon=6)
+    assert arrs.y_pred.shape == (10, 6)
+    assert arrs.q10.shape == (10, 6)
+    assert arrs.q90.shape == (10, 6)
+    assert arrs.q50 is not None and arrs.q50.shape == (10, 6)
+    assert arrs.inference_seconds == pytest.approx(123.4, rel=1e-4)
+
+    # NaN detection
+    bad_df = df.copy()
+    bad_df.iloc[0, 0] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        extract_timesfm_h6_arrays(bad_df, expected_timestamps=ts, horizon=6)
+
+    # Timestamp mismatch detection
+    shifted_ts = pd.date_range("2014-01-02 00:00:00", periods=10, freq="h")
+    with pytest.raises(ValueError, match="timestamps mismatch"):
+        extract_timesfm_h6_arrays(df, expected_timestamps=shifted_ts, horizon=6)

@@ -88,7 +88,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "train":
         orchestrator = TrainingOrchestrator(cfg)
         if int(args.horizon) > 1:
-            board = orchestrator.run_multi_horizon(horizon=int(args.horizon))
+            board = orchestrator.run_multi_horizon(
+                horizon=int(args.horizon),
+                include_timesfm=not bool(args.skip_timesfm),
+            )
             print(f"=== MULTI-HORIZON (H={args.horizon}) TEST 2014 AGGREGATE LEADERBOARD ===")
         else:
             board = orchestrator.run(include_timesfm=not bool(args.skip_timesfm))

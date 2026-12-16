@@ -21,6 +21,7 @@ from beijing_pm25.domain.features import (
     build_train_clean_mask,
     clean_raw_sensor_frame,
     engineer_deterministic_features,
+    extract_timesfm_h6_arrays,
     impute_pm25_causally,
     inverse_pm25,
     prepare_timesfm_rolling_queries,
@@ -441,14 +442,17 @@ class TrainingOrchestrator:
         finally:
             self._tracking.stop()
 
-    def run_multi_horizon(self, horizon: int | None = None) -> pd.DataFrame:
+    def run_multi_horizon(self, horizon: int | None = None, include_timesfm: bool = True) -> pd.DataFrame:
         """Trains and logs all multi-horizon tabular pipelines and baselines, saving models to ``artifacts/h6/models/``.
 
-        Preserves all 1-hour artifacts untouched by writing trained ``H=6`` pipelines and the
-        fitted ``hourly_preprocessor`` + ``target_scaler`` bundle exclusively under ``paths.h6_models_dir``.
+        When ``include_timesfm=True`` and Colab-generated ``H=6`` Parquet caches exist under
+        ``artifacts/h6/``, validates their ``(N, horizon)`` shapes and timestamps, logs them to
+        MLflow, and includes both univariate and strict-causal covariate TimesFM v3.0 variants in
+        the returned aggregate leaderboard.
 
         Args:
             horizon: Forecast horizon in hours (defaults to ``config.splits.multi_horizon_hours``, i.e. ``6``).
+            include_timesfm: Whether to load and evaluate persisted ``H=6`` TimesFM v3.0 Parquet caches if present.
 
         Returns:
             Aggregate multi-horizon leaderboard DataFrame on the 2014 Test set sorted by MAE ascending.
@@ -619,6 +623,74 @@ class TrainingOrchestrator:
                     tm["MAE (µg/m3)"],
                 )
 
+            if include_timesfm:
+                tfm_variants = [
+                    (
+                        "06",
+                        "TimesFM v3.0 (Zero-Shot)",
+                        "zero_shot_univariate_h6",
+                        self._cfg.paths.h6_timesfm_val_cache,
+                        self._cfg.paths.h6_timesfm_test_cache,
+                        0,
+                        0,
+                    ),
+                    (
+                        "07",
+                        "TimesFM v3.0 (+ Kovariat)",
+                        "zero_shot_covariates_causal_h6",
+                        self._cfg.paths.h6_timesfm_cov_val_cache,
+                        self._cfg.paths.h6_timesfm_cov_test_cache,
+                        len(self._cfg.features.timesfm_past_only_cov_cols),
+                        len(self._cfg.features.timesfm_past_future_cov_cols),
+                    ),
+                ]
+                for run_code, tfm_name, mode_tag, val_cache, test_cache, n_po, n_pf in tfm_variants:
+                    if not (val_cache.exists() and test_cache.exists()):
+                        logger.info("TimesFM H={} cache not found yet for {}; skipping.", h, tfm_name)
+                        continue
+                    val_arrs = extract_timesfm_h6_arrays(
+                        self._artifact_repo.load_parquet(val_cache),
+                        expected_timestamps=val_pkg.timestamps,
+                        horizon=h,
+                    )
+                    test_arrs = extract_timesfm_h6_arrays(
+                        self._artifact_repo.load_parquet(test_cache),
+                        expected_timestamps=test_pkg.timestamps,
+                        horizon=h,
+                    )
+                    val_preds[tfm_name] = val_arrs.y_pred
+                    test_preds[tfm_name] = test_arrs.y_pred
+                    timings[tfm_name] = {"Train (s)": 0.0, "Infer Test (s)": round(test_arrs.inference_seconds, 1)}
+
+                    tfm_vm = compute_forecast_metrics(
+                        val_pkg.y_raw, val_arrs.y_pred, val_pkg.is_observed, naive_val, thresh
+                    )
+                    tfm_tm = compute_forecast_metrics(
+                        test_pkg.y_raw, test_arrs.y_pred, test_pkg.is_observed, naive_test, thresh
+                    )
+                    self._tracking.log_model_run(
+                        run_name=f"H{h}_{run_code}_{mode_tag}_ctx{self._cfg.models.timesfm.context_len}",
+                        params={
+                            "model_id": self._cfg.models.timesfm.model_id,
+                            "mode": mode_tag,
+                            "horizon_hours": h,
+                            "context_len": self._cfg.models.timesfm.context_len,
+                            "past_only_covs": n_po,
+                            "past_future_covs": n_pf,
+                        },
+                        val_metrics=tfm_vm,
+                        test_metrics=tfm_tm,
+                        train_seconds=0.0,
+                        infer_test_seconds=test_arrs.inference_seconds,
+                    )
+                    logger.info(
+                        "Loaded H={} {} | Val MAE={:.3f} | Test MAE={:.3f}",
+                        h,
+                        tfm_name,
+                        tfm_vm["MAE (µg/m3)"],
+                        tfm_tm["MAE (µg/m3)"],
+                    )
+
             tr_all_mask = np.ones_like(y_train_raw, dtype=bool)
             rows: list[dict[str, float | str]] = []
             for name in test_preds:
@@ -626,12 +698,18 @@ class TrainingOrchestrator:
                 tm = compute_forecast_metrics(
                     test_pkg.y_raw, test_preds[name], test_pkg.is_observed, naive_test, thresh
                 )
-                trm = compute_forecast_metrics(y_train_raw, train_preds[name], tr_all_mask, unhealthy_threshold=thresh)
+                if name in train_preds:
+                    trm = compute_forecast_metrics(
+                        y_train_raw, train_preds[name], tr_all_mask, unhealthy_threshold=thresh
+                    )
+                    tr_mae, tr_rmse = trm["MAE (µg/m3)"], trm["RMSE (µg/m3)"]
+                else:
+                    tr_mae, tr_rmse = float("nan"), float("nan")
                 rows.append(
                     {
                         "Model": name,
-                        "Train_MAE": trm["MAE (µg/m3)"],
-                        "Train_RMSE": trm["RMSE (µg/m3)"],
+                        "Train_MAE": tr_mae,
+                        "Train_RMSE": tr_rmse,
                         "Val_MAE": vm["MAE (µg/m3)"],
                         "Val_RMSE": vm["RMSE (µg/m3)"],
                         **tm,
