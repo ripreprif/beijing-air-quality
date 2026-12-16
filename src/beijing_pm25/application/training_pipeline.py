@@ -28,8 +28,10 @@ from beijing_pm25.domain.features import (
     split_chronologically,
 )
 from beijing_pm25.domain.metrics import (
+    build_per_horizon_metrics_json_payload,
     compute_forecast_metrics,
     evaluate_epa_air_quality_alerts,
+    evaluate_multi_horizon_forecasts,
 )
 from beijing_pm25.domain.models import build_candidate_pipelines, build_naive_persistence_predictions
 from beijing_pm25.io.repositories import ArtifactRepository, DatasetRepository
@@ -623,6 +625,7 @@ class TrainingOrchestrator:
                     tm["MAE (µg/m3)"],
                 )
 
+            timesfm_quantiles: dict[str, dict[str, np.ndarray]] = {}
             if include_timesfm:
                 tfm_variants = [
                     (
@@ -660,6 +663,7 @@ class TrainingOrchestrator:
                     )
                     val_preds[tfm_name] = val_arrs.y_pred
                     test_preds[tfm_name] = test_arrs.y_pred
+                    timesfm_quantiles[tfm_name] = {"q10": test_arrs.q10, "q90": test_arrs.q90}
                     timings[tfm_name] = {"Train (s)": 0.0, "Infer Test (s)": round(test_arrs.inference_seconds, 1)}
 
                     tfm_vm = compute_forecast_metrics(
@@ -753,6 +757,209 @@ class TrainingOrchestrator:
                 },
                 models_dir / "best_sklearn_h6_bundle.joblib",
             )
+            self._persist_multi_horizon_reports(
+                leaderboard_df=leaderboard_df,
+                test_y_raw=test_pkg.y_raw,
+                test_preds=test_preds,
+                test_eval_mask=test_pkg.is_observed,
+                naive_test=naive_test,
+                test_timestamps=test_pkg.timestamps,
+                timesfm_quantiles=timesfm_quantiles,
+                horizon=h,
+            )
             return leaderboard_df
         finally:
             self._tracking.stop()
+
+    def _persist_multi_horizon_reports(
+        self,
+        leaderboard_df: pd.DataFrame,
+        test_y_raw: np.ndarray,
+        test_preds: dict[str, np.ndarray],
+        test_eval_mask: np.ndarray,
+        naive_test: np.ndarray,
+        test_timestamps: pd.DatetimeIndex,
+        timesfm_quantiles: dict[str, dict[str, np.ndarray]],
+        horizon: int = 6,
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """Evaluates per-horizon + aggregate H=6 metrics and exports CSV, JSON, and Parquet reports."""
+        agg_df, per_h_df, epa_df = evaluate_multi_horizon_forecasts(
+            test_y_raw,
+            test_preds,
+            test_eval_mask,
+            naive_pred_raw=naive_test,
+            epa_cfg=self._cfg.epa,
+        )
+
+        # Enrich leaderboard_df with 6-Class EPA Acc (%) and persist CSVs + JSON
+        enriched_lb = leaderboard_df.copy()
+        enriched_lb["6-Class EPA Acc (%)"] = agg_df.reindex(enriched_lb.index)["6-Class EPA Acc (%)"]
+        self._artifact_repo.save_csv(enriched_lb, self._cfg.paths.h6_leaderboard_csv)
+        self._artifact_repo.save_csv(per_h_df, self._cfg.paths.h6_per_horizon_metrics_csv, index=False)
+        self._artifact_repo.save_csv(epa_df, self._cfg.paths.h6_epa_metrics_csv)
+        json_payload = build_per_horizon_metrics_json_payload(enriched_lb, per_h_df, epa_df, horizon=horizon)
+        self._artifact_repo.save_json(json_payload, self._cfg.paths.h6_per_horizon_metrics_json)
+
+        # Persist full 2014 Test trajectories (actuals, masks, model predictions, TimesFM P10/P90)
+        export_cols: dict[str, np.ndarray] = {}
+        for step in range(horizon):
+            export_cols[f"y_true_h{step + 1}"] = test_y_raw[:, step].astype(np.float32)
+            export_cols[f"is_observed_h{step + 1}"] = test_eval_mask[:, step].astype(bool)
+        for model_name, pred_mat in test_preds.items():
+            for step in range(horizon):
+                export_cols[f"pred_{model_name}_h{step + 1}"] = pred_mat[:, step].astype(np.float32)
+        if "TimesFM v3.0 (Zero-Shot)" in timesfm_quantiles:
+            q_uni = timesfm_quantiles["TimesFM v3.0 (Zero-Shot)"]
+            for step in range(horizon):
+                export_cols[f"timesfm_q10_h{step + 1}"] = q_uni["q10"][:, step].astype(np.float32)
+                export_cols[f"timesfm_q90_h{step + 1}"] = q_uni["q90"][:, step].astype(np.float32)
+        if "TimesFM v3.0 (+ Kovariat)" in timesfm_quantiles:
+            q_cov = timesfm_quantiles["TimesFM v3.0 (+ Kovariat)"]
+            for step in range(horizon):
+                export_cols[f"timesfm_cov_q10_h{step + 1}"] = q_cov["q10"][:, step].astype(np.float32)
+                export_cols[f"timesfm_cov_q90_h{step + 1}"] = q_cov["q90"][:, step].astype(np.float32)
+
+        traj_df = pd.DataFrame(export_cols, index=test_timestamps)
+        traj_df.index.name = "datetime"
+        self._artifact_repo.save_parquet(traj_df, self._cfg.paths.h6_test_predictions_parquet)
+        return enriched_lb, per_h_df, epa_df
+
+    def export_multi_horizon_reports(
+        self, horizon: int | None = None
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """Rebuilds and exports all ``artifacts/h6/reports/`` files from persisted H=6 models & TimesFM caches.
+
+        Avoids retraining tabular models by loading trained pipelines from ``paths.h6_models_dir``
+        and Colab TimesFM ``H=6`` Parquet caches from ``paths.h6_artifacts_dir``.
+
+        Args:
+            horizon: Forecast horizon in hours (default ``config.splits.multi_horizon_hours``, i.e. ``6``).
+
+        Returns:
+            Tuple of ``(aggregate_leaderboard_df, per_horizon_df, epa_aggregate_df)``.
+        """
+        h = int(horizon if horizon is not None else self._cfg.splits.multi_horizon_hours)
+        models_dir = self._cfg.paths.h6_models_dir
+        prep_bundle = self._artifact_repo.load_bundle(models_dir / "preprocessor.joblib")
+        preprocessor = prep_bundle["hourly_preprocessor"]
+        target_scaler = prep_bundle["target_scaler"]
+        lookback = int(prep_bundle["lookback_hours"])
+
+        raw_df = self._dataset_repo.load_raw_csv()
+        cleaned = clean_raw_sensor_frame(
+            raw_df,
+            features_cfg=self._cfg.features,
+            active_start_dt=self._cfg.splits.active_start_dt,
+        )
+        engineered = engineer_deterministic_features(cleaned)
+        tr_raw, va_raw, te_raw = split_chronologically(engineered, self._cfg.splits)
+        tr_imp, va_imp, te_imp = impute_pm25_causally(tr_raw, va_raw, te_raw, target_col=self._cfg.features.target_col)
+
+        base_cols = self._cfg.features.numeric_base_cols + self._cfg.features.categorical_base_cols
+        x_tr_h = pd.DataFrame(preprocessor.transform(tr_imp[base_cols]))
+        x_va_h = pd.DataFrame(preprocessor.transform(va_imp[base_cols]))
+        x_te_h = pd.DataFrame(preprocessor.transform(te_imp[base_cols]))
+
+        target_col = self._cfg.features.target_col
+        y_va_h = target_scaler.transform(va_imp[[target_col]]).ravel()
+        y_te_h = target_scaler.transform(te_imp[[target_col]]).ravel()
+
+        val_pkg = build_supervised_windows(
+            x_va_h,
+            y_va_h,
+            y_va_h,
+            va_imp,
+            lookback=lookback,
+            horizon=h,
+            target_col=target_col,
+            prev_scaled_frame=x_tr_h,
+            prev_meta_frame=tr_imp,
+        )
+        test_pkg = build_supervised_windows(
+            x_te_h,
+            y_te_h,
+            y_te_h,
+            te_imp,
+            lookback=lookback,
+            horizon=h,
+            target_col=target_col,
+            prev_scaled_frame=x_va_h,
+            prev_meta_frame=va_imp,
+        )
+
+        naive_val = build_naive_persistence_predictions(val_pkg.y_naive_raw[:, 0], horizon=h)
+        naive_test = build_naive_persistence_predictions(test_pkg.y_naive_raw[:, 0], horizon=h)
+
+        val_preds: dict[str, np.ndarray] = {"Naive Persistence": naive_val}
+        test_preds: dict[str, np.ndarray] = {"Naive Persistence": naive_test}
+        timings: dict[str, dict[str, float]] = {"Naive Persistence": {"Infer Test (s)": 0.001}}
+
+        for sk_name in ("DummyMean", "Ridge", "DecisionTree", "RandomForest", "HistGradientBoosting"):
+            fpath = models_dir / f"{sk_name}.joblib"
+            if not fpath.exists():
+                continue
+            pipe: Pipeline = self._artifact_repo.load_bundle(fpath)["pipeline"]
+            parallel_ctx = (
+                joblib.parallel_config(backend="threading")
+                if isinstance(pipe.named_steps["regressor"], MultiOutputRegressor)
+                else nullcontext()
+            )
+            with parallel_ctx:
+                va_p = np.clip(inverse_pm25(pipe.predict(val_pkg.X_df), target_scaler), 0.0, None).astype(np.float32)
+                t1 = time.perf_counter()
+                te_p = np.clip(inverse_pm25(pipe.predict(test_pkg.X_df), target_scaler), 0.0, None).astype(np.float32)
+                infer_sec = time.perf_counter() - t1
+            val_preds[sk_name] = va_p
+            test_preds[sk_name] = te_p
+            timings[sk_name] = {"Infer Test (s)": round(infer_sec, 3)}
+
+        timesfm_quantiles: dict[str, dict[str, np.ndarray]] = {}
+        for tfm_name, val_cache, test_cache in (
+            ("TimesFM v3.0 (Zero-Shot)", self._cfg.paths.h6_timesfm_val_cache, self._cfg.paths.h6_timesfm_test_cache),
+            (
+                "TimesFM v3.0 (+ Kovariat)",
+                self._cfg.paths.h6_timesfm_cov_val_cache,
+                self._cfg.paths.h6_timesfm_cov_test_cache,
+            ),
+        ):
+            if val_cache.exists() and test_cache.exists():
+                val_arrs = extract_timesfm_h6_arrays(
+                    self._artifact_repo.load_parquet(val_cache),
+                    expected_timestamps=val_pkg.timestamps,
+                    horizon=h,
+                )
+                test_arrs = extract_timesfm_h6_arrays(
+                    self._artifact_repo.load_parquet(test_cache),
+                    expected_timestamps=test_pkg.timestamps,
+                    horizon=h,
+                )
+                val_preds[tfm_name] = val_arrs.y_pred
+                test_preds[tfm_name] = test_arrs.y_pred
+                timesfm_quantiles[tfm_name] = {"q10": test_arrs.q10, "q90": test_arrs.q90}
+                timings[tfm_name] = {"Infer Test (s)": round(test_arrs.inference_seconds, 1)}
+
+        thresh = self._cfg.epa.unhealthy_threshold
+        rows: list[dict[str, float | str]] = []
+        for name in test_preds:
+            vm = compute_forecast_metrics(val_pkg.y_raw, val_preds[name], val_pkg.is_observed, naive_val, thresh)
+            tm = compute_forecast_metrics(test_pkg.y_raw, test_preds[name], test_pkg.is_observed, naive_test, thresh)
+            rows.append(
+                {
+                    "Model": name,
+                    "Val_MAE": vm["MAE (µg/m3)"],
+                    "Val_RMSE": vm["RMSE (µg/m3)"],
+                    **tm,
+                    "Infer Test (s)": timings[name]["Infer Test (s)"],
+                }
+            )
+        leaderboard_df = pd.DataFrame(rows).set_index("Model").sort_values("MAE (µg/m3)", ascending=True)
+        return self._persist_multi_horizon_reports(
+            leaderboard_df=leaderboard_df,
+            test_y_raw=test_pkg.y_raw,
+            test_preds=test_preds,
+            test_eval_mask=test_pkg.is_observed,
+            naive_test=naive_test,
+            test_timestamps=test_pkg.timestamps,
+            timesfm_quantiles=timesfm_quantiles,
+            horizon=h,
+        )

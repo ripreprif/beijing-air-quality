@@ -233,15 +233,15 @@ Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu us
   - ~~*Opsi B — Oracle Upper-Bound:* Dikecualikan atas keputusan user demi menjaga protokol 100% *zero data leakage*.~~
 - [x] ~~Siapkan skrip/notebook mandiri (`colab_timesfm3_h6_t4.ipynb`) yang siap dijalankan di **Google Colab Runtime GPU T4** untuk mengekspor prediksi `(8755, 6)` + kuantil `P10`/`P90` Validation (2013) dan Test (2014) ke file Parquet di `artifacts/h6/`, lalu muat dan verifikasi dimensi `(8755, 6)` di proyek lokal.~~
 
-## Phase 5: Evaluasi Per-Horizon (`H+1..H+6`) & Pembaruan UI Streamlit (`streamlit_app.py`)
-- [ ] Perbarui fungsi evaluasi di notebook & `src/beijing_pm25/domain/metrics.py` untuk menghitung metrik regresi (`MAE`, `RMSE`, `MedAE`, `R²`, `sMAPE`, `Skill_vs_Naive`) serta metrik peringatan dini EPA (`6-Class Acc`, `Alarm >150 Acc & F1`) dengan menyaring `is_observed_h6[:, k] == True` pada dua level:
-  - **Per-Horizon:** Skor terpisah untuk `H+1`, `H+2`, `H+3`, `H+4`, `H+5`, dan `H+6` (kurva degradasi akurasi seiring bertambahnya jarak waktu ramalan).
-  - **Agregat Multi-Horizon:** Rata-rata keseluruhan 6 jam ke depan.
-- [ ] Ekspor tabel metrik perbandingan (CSV/JSON) dan lintasan prediksi Test 2014 (Parquet) ke `artifacts/h6/reports/` agar dibaca langsung oleh UI Streamlit tanpa inferensi ulang.
-- [ ] Perbarui komponen pada `src/beijing_pm25/web/` (`state.py`, `charts.py`, `pages/`) yang dijalankan melalui `uv run streamlit run streamlit_app.py`:
-  - Tambahkan *selector/toggle* mode ramalan (`1 Jam (t)` vs `6 Jam (t s.d. t+5)`) dengan tetap mempertahankan `@st.cache_resource` lazy-loading per model.
-  - Tambahkan grafik lintasan ramalan *fan/trajectory* 6 titik ke depan (garis putus-putus + pita kuantil `P10–P90` untuk TimesFM) bersanding dengan garis aktual PM2.5 dan garis ambang bahaya EPA.
-  - Tambahkan tabel dan grafik perbandingan kurva degradasi error (`MAE` & `RMSE`) dari `H+1` sampai `H+6` antar-model.
+## Phase 5: Evaluasi Per-Horizon (`H+1..H+6`) & Pembaruan UI Streamlit (`streamlit_app.py`) *(Selesai)*
+- [x] ~~Perbarui fungsi evaluasi di notebook & `src/beijing_pm25/domain/metrics.py` untuk menghitung metrik regresi (`MAE`, `RMSE`, `MedAE`, `R²`, `sMAPE`, `Skill_vs_Naive`) serta metrik peringatan dini EPA (`6-Class Acc`, `Alarm >150 Acc & F1`) dengan menyaring `is_observed_h6[:, k] == True` pada dua level:~~
+  - ~~**Per-Horizon:** Skor terpisah untuk `H+1`, `H+2`, `H+3`, `H+4`, `H+5`, dan `H+6` (kurva degradasi akurasi seiring bertambahnya jarak waktu ramalan).~~
+  - ~~**Agregat Multi-Horizon:** Rata-rata keseluruhan 6 jam ke depan.~~
+- [x] ~~Ekspor tabel metrik perbandingan (CSV/JSON) dan lintasan prediksi Test 2014 (Parquet) ke `artifacts/h6/reports/` agar dibaca langsung oleh UI Streamlit tanpa inferensi ulang.~~
+- [x] ~~Perbarui komponen pada `src/beijing_pm25/web/` (`state.py`, `charts.py`, `pages/`) yang dijalankan melalui `uv run streamlit run streamlit_app.py`:~~
+  - ~~Tambahkan *selector/toggle* mode ramalan (`1 Jam (t)` vs `6 Jam (t s.d. t+5)`) dengan tetap mempertahankan `@st.cache_resource` lazy-loading per model.~~
+  - ~~Tambahkan grafik lintasan ramalan *fan/trajectory* 6 titik ke depan (garis putus-putus + pita kuantil `P10–P90` untuk TimesFM) bersanding dengan garis aktual PM2.5 dan garis ambang bahaya EPA.~~
+  - ~~Tambahkan tabel dan grafik perbandingan kurva degradasi error (`MAE` & `RMSE`) dari `H+1` sampai `H+6` antar-model.~~
 
 ## Phase 6: Verifikasi Akhir & Kesiapan Rilis
 - [ ] Lakukan *sanity check* end-to-end pada Validation (2013) dan Final Test (2014): pastikan `H=1` dan `H=6` sama-sama berjalan bersih, bebas kebocoran scaler/imputasi/kovariat, dan hasil `H+1` konsisten dengan benchmark 1-jam.

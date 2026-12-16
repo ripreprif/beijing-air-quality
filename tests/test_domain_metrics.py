@@ -5,8 +5,10 @@ import pandas as pd
 import pytest
 
 from beijing_pm25.domain.metrics import (
+    build_per_horizon_metrics_json_payload,
     compute_forecast_metrics,
     diagnose_date_range,
+    evaluate_multi_horizon_forecasts,
     normalize_test_date_bounds,
 )
 from beijing_pm25.domain.models import classify_epa_category, is_unhealthy_alert
@@ -56,3 +58,45 @@ def test_normalize_test_date_bounds_and_diagnosis() -> None:
     )
     assert diag.mae_winner == "TimesFM v3.0 (Zero-Shot)"
     assert diag.max_pm25 == 520.0
+
+
+def test_evaluate_multi_horizon_forecasts_filters_per_step_and_builds_json() -> None:
+    """Per-horizon evaluation must exclude eval_mask[:, k]==False and compute both H+1..H+6 and aggregate."""
+    y_true = np.array(
+        [
+            [50.0, 60.0, 180.0, 200.0, 250.0, 300.0],
+            [999.0, 80.0, 160.0, 140.0, 100.0, 90.0],
+            [40.0, 70.0, 120.0, 190.0, 210.0, 220.0],
+        ],
+        dtype=np.float64,
+    )
+    eval_mask = np.ones_like(y_true, dtype=bool)
+    eval_mask[1, 0] = False  # Masked 999.0 at H+1 must be ignored
+
+    naive = np.tile(np.array([[40.0], [70.0], [30.0]]), (1, 6))
+    pred_good = y_true.copy()
+    pred_good[:, 0] += 5.0
+    pred_good[1, 0] = 0.0  # Huge error on masked cell -> must NOT affect H+1 MAE (= 5.0)
+    pred_good[:, 5] += 15.0
+
+    agg_df, per_h_df, epa_df = evaluate_multi_horizon_forecasts(
+        y_true_raw=y_true,
+        preds_dict={"Naive Persistence": naive, "ModelA": pred_good},
+        eval_mask=eval_mask,
+        naive_pred_raw=naive,
+    )
+
+    assert set(agg_df.index) == {"Naive Persistence", "ModelA"}
+    assert len(per_h_df) == 12  # 2 models x 6 horizons
+    model_a_h1 = per_h_df.loc[(per_h_df["Model"] == "ModelA") & (per_h_df["Horizon"] == "H+1")].iloc[0]
+    assert int(model_a_h1["Observed"]) == 2
+    assert float(model_a_h1["MAE (µg/m3)"]) == 5.0
+    assert "6-Class EPA Acc (%)" in per_h_df.columns
+    assert "Alarm >150 F1 (%)" in per_h_df.columns
+    assert "ModelA" in epa_df.index
+
+    payload = build_per_horizon_metrics_json_payload(agg_df, per_h_df, epa_df, horizon=6)
+    assert payload["horizon"] == 6
+    assert len(payload["per_horizon"]["ModelA"]) == 6
+    assert payload["per_horizon"]["ModelA"][0]["Horizon"] == "H+1"
+    assert payload["per_horizon"]["ModelA"][5]["Horizon"] == "H+6"

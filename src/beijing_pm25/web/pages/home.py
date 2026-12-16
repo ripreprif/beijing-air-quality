@@ -2,10 +2,17 @@
 
 import streamlit as st
 
-from beijing_pm25.web.charts import plot_benchmark_metric_bars
+from beijing_pm25.web.charts import plot_benchmark_metric_bars, plot_horizon_degradation_curves
 from beijing_pm25.web.state import (
+    HORIZON_MODE_H1,
+    HORIZON_MODE_H6,
+    HORIZON_MODES,
     get_epa_metrics_df,
+    get_h6_epa_metrics_df,
+    get_h6_leaderboard_df,
+    get_h6_per_horizon_df,
     get_leaderboard_df,
+    has_h6_reports,
 )
 from beijing_pm25.web.ui import (
     render_air_quality_guide_image,
@@ -17,8 +24,38 @@ from beijing_pm25.web.ui import (
 
 def render_home_page() -> None:
     """Renders the Home / Executive Overview page in Liquid Glass style."""
-    leaderboard_df = get_leaderboard_df()
-    epa_df = get_epa_metrics_df()
+    render_page_header(
+        title="Prakiraan PM2.5 Per Jam di Beijing",
+        subtitle="Prediksi PM2.5 (µg/m³) horizon 1 jam (t) & 6 jam (t s.d. t+5) · data 2010–2014, uji 2014.",
+    )
+
+    h6_ready = has_h6_reports()
+    if h6_ready:
+        horizon_mode = st.segmented_control(
+            "Mode Horizon Ramalan",
+            options=HORIZON_MODES,
+            default=HORIZON_MODE_H1,
+            required=True,
+            key="home_horizon_mode",
+        )
+    else:
+        horizon_mode = HORIZON_MODE_H1
+
+    is_h6 = horizon_mode == HORIZON_MODE_H6 and h6_ready
+    if is_h6:
+        leaderboard_df = get_h6_leaderboard_df()
+        epa_df = get_h6_epa_metrics_df()
+        per_h_df = get_h6_per_horizon_df()
+        scope_label = "Agregat 6 Jam (H+1..H+6) · Test 2014"
+        obs_metric_val = "8 755"
+        obs_metric_delta = "jendela × 6 jam (2014)"
+    else:
+        leaderboard_df = get_leaderboard_df()
+        epa_df = get_epa_metrics_df()
+        per_h_df = None
+        scope_label = "Test 2014"
+        obs_metric_val = "8 661"
+        obs_metric_delta = "dari 8 760 jam (2014)"
 
     best_mae_model = str(leaderboard_df["MAE (µg/m3)"].idxmin())
     best_mae_val = float(leaderboard_df.loc[best_mae_model, "MAE (µg/m3)"])
@@ -28,24 +65,19 @@ def render_home_page() -> None:
     best_alarm_model = str(epa_df["Alarm >150 Acc (%)"].idxmax())
     best_alarm_val = float(epa_df.loc[best_alarm_model, "Alarm >150 Acc (%)"])
 
-    render_page_header(
-        title="Prakiraan PM2.5 Per Jam di Beijing",
-        subtitle="Prediksi PM2.5 (µg/m³) satu jam ke depan · data 2010–2014, uji 2014.",
-    )
-
     # Row 1: 4 Primary KPI Cards
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.metric(
-            label="MAE terbaik · Test 2014",
+            label=f"MAE terbaik · {scope_label}",
             value=f"{best_mae_val:.3f} µg/m³",
             delta=best_mae_model,
             delta_color="off",
-            help=f"{best_mae_model} mencapai rata-rata kesalahan absolut terendah sepanjang 8 661 jam asli tahun 2014.",
+            help=f"{best_mae_model} mencapai rata-rata kesalahan absolut terendah pada evaluasi {scope_label}.",
         )
     with c2:
         st.metric(
-            label="RMSE terbaik · Test 2014",
+            label=f"RMSE terbaik · {scope_label}",
             value=f"{best_rmse_val:.3f} µg/m³",
             delta=f"{best_rmse_model} · R² {best_r2_val:.4f}",
             delta_color="off",
@@ -61,9 +93,9 @@ def render_home_page() -> None:
         )
     with c4:
         st.metric(
-            label="Jam uji teramati",
-            value="8 661",
-            delta="dari 8 760 jam (2014)",
+            label="Cakupan uji teramati",
+            value=obs_metric_val,
+            delta=obs_metric_delta,
             delta_color="off",
             help="Train: 2010–2012 | Validation: 2013 | Final Test: 2014 (evaluasi hanya pada is_observed == True).",
         )
@@ -108,11 +140,22 @@ def render_home_page() -> None:
 
     # Row 3: Quick Visual Snapshot of the 7 Models
     render_section_header(
-        title="Peringkat Akurasi 7 Model pada Data Uji",
-        subtitle="Perbandingan langsung rata-rata kesalahan absolut (MAE) dan sensitivitas kesalahan besar (RMSE) pada 8.661 jam asli.",
+        title=(
+            "Peringkat Akurasi 7 Model (Agregat 6 Jam: H+1 s.d. H+6)"
+            if is_h6
+            else "Peringkat Akurasi 7 Model pada Data Uji"
+        ),
+        subtitle=(
+            "Perbandingan MAE dan RMSE agregat 6 jam ke depan beserta kurva degradasi akurasi dari H+1 sampai H+6."
+            if is_h6
+            else "Perbandingan langsung rata-rata kesalahan absolut (MAE) dan sensitivitas kesalahan besar (RMSE) pada 8.661 jam asli."
+        ),
     )
     fig_bars = plot_benchmark_metric_bars(leaderboard_df)
     st.plotly_chart(fig_bars, width="stretch", theme=None)
+
+    if is_h6 and per_h_df is not None:
+        st.plotly_chart(plot_horizon_degradation_curves(per_h_df), width="stretch", theme=None)
 
     # Row 4: Air Quality Status Guide — US EPA vs China (Beijing) via IQAir
     render_section_header(

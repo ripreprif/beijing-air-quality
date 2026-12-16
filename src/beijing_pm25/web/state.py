@@ -5,21 +5,29 @@ into RAM on demand when selected by the user, preventing OOM crashes on
 memory-constrained deployment servers.
 """
 
+from contextlib import nullcontext
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.multioutput import MultiOutputRegressor
 from sklearn.pipeline import Pipeline
 
 from beijing_pm25.config import AppConfig, load_config
 from beijing_pm25.domain.features import (
     build_blind_calendar_features,
     engineer_deterministic_features,
+    inverse_pm25,
     make_tabular_feature_names,
 )
 from beijing_pm25.domain.models import build_blind_train_only_pipeline
 from beijing_pm25.io.repositories import ArtifactRepository
+
+HORIZON_MODE_H1 = "1 Jam (t)"
+HORIZON_MODE_H6 = "6 Jam (t s.d. t+5)"
+HORIZON_MODES: list[str] = [HORIZON_MODE_H1, HORIZON_MODE_H6]
 
 TIMESFM_COV_MODEL = "TimesFM v3.0 (+ Kovariat)"
 TIMESFM_ZERO_SHOT_MODEL = "TimesFM v3.0 (Zero-Shot)"
@@ -228,6 +236,76 @@ def get_timesfm_ablation_df() -> pd.DataFrame | None:
     if not ablation_path.exists():
         return None
     return pd.read_csv(ablation_path)
+
+
+def has_h6_reports() -> bool:
+    """Returns True when all persisted H=6 evaluation reports and trajectory caches are ready."""
+    cfg = get_app_config()
+    return (
+        cfg.paths.h6_leaderboard_csv.exists()
+        and cfg.paths.h6_per_horizon_metrics_csv.exists()
+        and cfg.paths.h6_epa_metrics_csv.exists()
+        and cfg.paths.h6_test_predictions_parquet.exists()
+    )
+
+
+@st.cache_data(show_spinner=False)
+def get_h6_leaderboard_df() -> pd.DataFrame:
+    """Loads the persisted 2014 Test aggregate multi-horizon (H=6) leaderboard."""
+    cfg = get_app_config()
+    repo = ArtifactRepository(cfg.paths.h6_reports_dir)
+    df = repo.load_csv(cfg.paths.h6_leaderboard_csv, index_col=0)
+    return df.loc[[m for m in df.index if m != "DummyMean"]].copy()
+
+
+@st.cache_data(show_spinner=False)
+def get_h6_per_horizon_df() -> pd.DataFrame:
+    """Loads per-horizon (H+1..H+6) regression and EPA metrics for 2014 Test."""
+    cfg = get_app_config()
+    df = pd.read_csv(cfg.paths.h6_per_horizon_metrics_csv)
+    return df.loc[df["Model"] != "DummyMean"].copy()
+
+
+@st.cache_data(show_spinner=False)
+def get_h6_epa_metrics_df() -> pd.DataFrame:
+    """Loads the persisted 6-class EPA and >150 alarm aggregate report for H=6."""
+    cfg = get_app_config()
+    repo = ArtifactRepository(cfg.paths.h6_reports_dir)
+    return repo.load_csv(cfg.paths.h6_epa_metrics_csv, index_col=0)
+
+
+@st.cache_data(show_spinner=False)
+def get_h6_test_predictions_df() -> pd.DataFrame:
+    """Loads the persisted 2014 Test 6-hour trajectory predictions and TimesFM P10/P90 quantiles."""
+    cfg = get_app_config()
+    repo = ArtifactRepository(cfg.paths.h6_reports_dir)
+    return repo.load_parquet(cfg.paths.h6_test_predictions_parquet)
+
+
+@st.cache_resource(show_spinner=False)
+def get_h6_preprocessor_bundle() -> dict[str, Any]:
+    """Lazy-loads the lightweight H=6 preprocessor & target scaler bundle (~15 KB)."""
+    cfg = get_app_config()
+    repo = ArtifactRepository(cfg.paths.h6_models_dir)
+    prep_path = cfg.paths.h6_models_dir / "preprocessor.joblib"
+    if prep_path.exists():
+        return repo.load_bundle(prep_path)
+    return get_preprocessor_bundle()
+
+
+@st.cache_resource(show_spinner="Lazy-loading model H=6 ke RAM...")
+def lazy_load_sklearn_model_h6(model_name: str) -> Pipeline:
+    """Lazy-loads a SINGLE requested H=6 multi-output scikit-learn Pipeline into RAM."""
+    cfg = get_app_config()
+    repo = ArtifactRepository(cfg.paths.h6_models_dir)
+    model_file = cfg.paths.h6_models_dir / f"{model_name}.joblib"
+    if not model_file.exists():
+        raise FileNotFoundError(
+            f"Artefak model H=6 '{model_file}' belum tersedia. Jalankan `beijing-pm25 train --horizon 6`."
+        )
+    bundle = repo.load_bundle(model_file)
+    pipeline: Pipeline = bundle["pipeline"]
+    return pipeline
 
 
 @st.cache_resource(show_spinner=False)
@@ -456,6 +534,146 @@ def predict_models_on_playground(
                 preds[name] = round(adjusted, 2)
 
     return preds, timesfm_pis
+
+
+def predict_models_on_playground_h6(
+    selected_models: list[str],
+    target_ts: pd.Timestamp,
+    history_df: pd.DataFrame,
+    x_row_df: pd.DataFrame,
+    is_modified_what_if: bool,
+    use_live_timesfm_on_what_if: bool = False,
+) -> tuple[dict[str, list[float]], dict[str, tuple[list[float], list[float]]]]:
+    """Runs 6-hour-ahead (t..t+5) trajectory predictions ONLY for user-selected models via lazy loading.
+
+    Args:
+        selected_models: List of model names selected by the user.
+        target_ts: Forecast origin timestamp ``t`` (horizon covers ``t .. t+5``).
+        history_df: 24-hour historical DataFrame ending at ``t-1``.
+        x_row_df: Single-row 456-column feature DataFrame.
+        is_modified_what_if: Whether the user altered weather/PM2.5 sliders from raw history.
+        use_live_timesfm_on_what_if: Whether to lazy-load live PyTorch TimesFM on modified inputs.
+
+    Returns:
+        Tuple of ``(preds_6h_by_model, timesfm_p10_p90_6h_by_model)``.
+    """
+    cfg = get_app_config()
+    horizon = cfg.splits.multi_horizon_hours
+    prep_bundle = get_h6_preprocessor_bundle()
+    target_scaler = prep_bundle["target_scaler"]
+
+    preds_h6: dict[str, list[float]] = {}
+    timesfm_pis_h6: dict[str, tuple[list[float], list[float]]] = {}
+
+    for name in selected_models:
+        if name == "Naive Persistence":
+            mark_model_loaded(f"{name} (H=6)")
+            last_val = round(float(history_df["pm2.5"].iloc[-1]), 2)
+            preds_h6[name] = [last_val] * horizon
+
+        elif name in SKLEARN_LAZY_MODELS:
+            pipe = lazy_load_sklearn_model_h6(name)
+            mark_model_loaded(f"{name} (H=6)")
+            parallel_ctx = (
+                joblib.parallel_config(backend="threading")
+                if isinstance(pipe.named_steps["regressor"], MultiOutputRegressor)
+                else nullcontext()
+            )
+            with parallel_ctx:
+                pred_sc = pipe.predict(x_row_df)
+            pred_raw = np.clip(inverse_pm25(np.asarray(pred_sc), target_scaler), 0.0, None).reshape(-1)
+            preds_h6[name] = [round(float(v), 2) for v in pred_raw[:horizon]]
+
+        elif name in TIMESFM_MODELS:
+            is_cov = name == TIMESFM_COV_MODEL
+            pred_cols = [f"pred_{name}_h{s}" for s in range(1, horizon + 1)]
+            q10_prefix = "timesfm_cov_q10" if is_cov else "timesfm_q10"
+            q90_prefix = "timesfm_cov_q90" if is_cov else "timesfm_q90"
+            q10_cols = [f"{q10_prefix}_h{s}" for s in range(1, horizon + 1)]
+            q90_cols = [f"{q90_prefix}_h{s}" for s in range(1, horizon + 1)]
+
+            h6_export = get_h6_test_predictions_df()
+            if (
+                not is_modified_what_if
+                and target_ts in h6_export.index
+                and all(c in h6_export.columns for c in pred_cols)
+            ):
+                mark_model_loaded(f"{name} (H=6) · Parquet Cache")
+                row = h6_export.loc[target_ts]
+                preds_h6[name] = [round(float(row[c]), 2) for c in pred_cols]
+                if all(c in row for c in q10_cols) and all(c in row for c in q90_cols):
+                    timesfm_pis_h6[name] = (
+                        [round(float(row[c]), 2) for c in q10_cols],
+                        [round(float(row[c]), 2) for c in q90_cols],
+                    )
+            elif use_live_timesfm_on_what_if:
+                forecaster = lazy_load_timesfm_forecaster()
+                mark_model_loaded(f"{name} (H=6) · Live PyTorch 330M")
+                clean_df = get_cleaned_dataset_df()
+                ctx_len = cfg.models.timesfm.context_len
+                loc = clean_df.index.get_loc(target_ts)
+                assert isinstance(loc, int)
+                ctx_512 = clean_df["pm2.5"].iloc[loc - ctx_len : loc].to_numpy(dtype=np.float32).copy()
+                ctx_512[-len(history_df) :] = history_df["pm2.5"].to_numpy(dtype=np.float32)
+
+                if is_cov:
+                    po_cols = cfg.features.timesfm_past_only_cov_cols
+                    pf_cols = cfg.features.timesfm_past_future_cov_cols
+                    po_arr = clean_df[po_cols].iloc[loc - ctx_len : loc].to_numpy(dtype=np.float32).T.copy()
+                    po_arr[:, -len(history_df) :] = history_df[po_cols].to_numpy(dtype=np.float32).T
+                    pf_arr = clean_df[pf_cols].iloc[loc - ctx_len : loc + horizon].to_numpy(dtype=np.float32).T.copy()
+                    out = forecaster.predict(
+                        context=ctx_512,
+                        horizon=horizon,
+                        past_only_covariates=po_arr,
+                        past_future_covariates=pf_arr,
+                        return_quantiles=True,
+                        make_positive=True,
+                        use_znorm=True,
+                    )
+                else:
+                    out = forecaster.predict(
+                        context=ctx_512,
+                        horizon=horizon,
+                        return_quantiles=True,
+                        make_positive=True,
+                        use_znorm=True,
+                    )
+                preds_h6[name] = [round(float(v), 2) for v in np.asarray(out.forecast[:horizon])]
+                if out.quantiles is not None:
+                    q_mat = np.asarray(out.quantiles[:horizon, :])
+                    timesfm_pis_h6[name] = (
+                        [round(float(v), 2) for v in q_mat[:, 0]],
+                        [round(float(v), 2) for v in q_mat[:, -1]],
+                    )
+            else:
+                # Lightweight exponentially decayed delta-adjusted cache approximation when What-If sliders change
+                mark_model_loaded(f"{name} (H=6) · Fast Cache + Delta")
+                if target_ts in h6_export.index and all(c in h6_export.columns for c in pred_cols):
+                    row = h6_export.loc[target_ts]
+                    orig_lag1 = float(row["pred_Naive Persistence_h1"])
+                    new_lag1 = float(history_df["pm2.5"].iloc[-1])
+                    delta = new_lag1 - orig_lag1
+                    preds_h6[name] = [
+                        round(max(0.0, float(row[c]) + (0.88 ** (step + 1)) * delta), 2)
+                        for step, c in enumerate(pred_cols)
+                    ]
+                    if all(c in row for c in q10_cols) and all(c in row for c in q90_cols):
+                        timesfm_pis_h6[name] = (
+                            [
+                                round(max(0.0, float(row[c]) + (0.88 ** (step + 1)) * delta), 2)
+                                for step, c in enumerate(q10_cols)
+                            ],
+                            [
+                                round(max(0.0, float(row[c]) + (0.88 ** (step + 1)) * delta), 2)
+                                for step, c in enumerate(q90_cols)
+                            ],
+                        )
+                else:
+                    last_val = round(float(history_df["pm2.5"].iloc[-1]), 2)
+                    preds_h6[name] = [last_val] * horizon
+
+    return preds_h6, timesfm_pis_h6
 
 
 @st.cache_data(show_spinner=False)

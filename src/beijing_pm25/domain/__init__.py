@@ -21,9 +21,11 @@ from beijing_pm25.domain.features import (
 )
 from beijing_pm25.domain.metrics import (
     RangeDiagnosis,
+    build_per_horizon_metrics_json_payload,
     compute_forecast_metrics,
     diagnose_date_range,
     evaluate_epa_air_quality_alerts,
+    evaluate_multi_horizon_forecasts,
     normalize_test_date_bounds,
 )
 from beijing_pm25.domain.models import (
@@ -43,6 +45,7 @@ __all__ = [
     "build_full_cleaned_dataset",
     "build_hourly_preprocessor",
     "build_naive_persistence_predictions",
+    "build_per_horizon_metrics_json_payload",
     "build_supervised_windows",
     "build_timesfm_causal_panel",
     "build_train_clean_mask",
@@ -52,6 +55,7 @@ __all__ = [
     "diagnose_date_range",
     "engineer_deterministic_features",
     "evaluate_epa_air_quality_alerts",
+    "evaluate_multi_horizon_forecasts",
     "extract_timesfm_h6_arrays",
     "impute_pm25_causally",
     "inverse_log_pm25",
