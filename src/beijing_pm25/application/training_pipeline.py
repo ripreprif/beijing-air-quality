@@ -1,11 +1,14 @@
 """End-to-end training and benchmark evaluation orchestrator."""
 
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from loguru import logger
+from sklearn.multioutput import MultiOutputRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler
 
@@ -27,7 +30,7 @@ from beijing_pm25.domain.metrics import (
     compute_forecast_metrics,
     evaluate_epa_air_quality_alerts,
 )
-from beijing_pm25.domain.models import build_candidate_pipelines
+from beijing_pm25.domain.models import build_candidate_pipelines, build_naive_persistence_predictions
 from beijing_pm25.io.repositories import ArtifactRepository, DatasetRepository
 from beijing_pm25.io.tracking import MLflowTrackingService
 
@@ -434,6 +437,244 @@ class TrainingOrchestrator:
                     {"model_name": sk_name, "pipeline": sk_pipe},
                     models_dir / f"{sk_name}.joblib",
                 )
+            return leaderboard_df
+        finally:
+            self._tracking.stop()
+
+    def run_multi_horizon(self, horizon: int | None = None) -> pd.DataFrame:
+        """Trains and logs all multi-horizon tabular pipelines and baselines, saving models to ``artifacts/h6/models/``.
+
+        Preserves all 1-hour artifacts untouched by writing trained ``H=6`` pipelines and the
+        fitted ``hourly_preprocessor`` + ``target_scaler`` bundle exclusively under ``paths.h6_models_dir``.
+
+        Args:
+            horizon: Forecast horizon in hours (defaults to ``config.splits.multi_horizon_hours``, i.e. ``6``).
+
+        Returns:
+            Aggregate multi-horizon leaderboard DataFrame on the 2014 Test set sorted by MAE ascending.
+        """
+        h = int(horizon if horizon is not None else self._cfg.splits.multi_horizon_hours)
+        if h < 2:
+            raise ValueError(f"Multi-horizon training requires horizon >= 2, got {h}.")
+
+        np.random.seed(self._cfg.random_state)
+        self._artifact_repo.ensure_dir()
+        self._cfg.paths.h6_models_dir.mkdir(parents=True, exist_ok=True)
+        self._cfg.paths.h6_reports_dir.mkdir(parents=True, exist_ok=True)
+        self._tracking.start()
+
+        try:
+            raw_df = self._dataset_repo.load_raw_csv()
+            cleaned = clean_raw_sensor_frame(
+                raw_df,
+                features_cfg=self._cfg.features,
+                active_start_dt=self._cfg.splits.active_start_dt,
+            )
+            engineered = engineer_deterministic_features(cleaned)
+            tr_raw, va_raw, te_raw = split_chronologically(engineered, self._cfg.splits)
+            tr_imp, va_imp, te_imp = impute_pm25_causally(
+                tr_raw, va_raw, te_raw, target_col=self._cfg.features.target_col
+            )
+
+            base_cols = self._cfg.features.numeric_base_cols + self._cfg.features.categorical_base_cols
+            preprocessor = build_hourly_preprocessor(self._cfg.features)
+            x_tr_h = pd.DataFrame(preprocessor.fit_transform(tr_imp[base_cols]))
+            x_va_h = pd.DataFrame(preprocessor.transform(va_imp[base_cols]))
+            x_te_h = pd.DataFrame(preprocessor.transform(te_imp[base_cols]))
+
+            target_col = self._cfg.features.target_col
+            target_scaler = MinMaxScaler(feature_range=(0, 1))
+            target_log_scaler = MinMaxScaler(feature_range=(0, 1))
+
+            y_tr_h = target_scaler.fit_transform(tr_imp[[target_col]]).ravel()
+            y_va_h = target_scaler.transform(va_imp[[target_col]]).ravel()
+            y_te_h = target_scaler.transform(te_imp[[target_col]]).ravel()
+
+            y_tr_log_h = target_log_scaler.fit_transform(np.log1p(tr_imp[[target_col]])).ravel()
+            y_va_log_h = target_log_scaler.transform(np.log1p(va_imp[[target_col]])).ravel()
+            y_te_log_h = target_log_scaler.transform(np.log1p(te_imp[[target_col]])).ravel()
+
+            lookback = self._cfg.splits.lookback_hours
+            train_pkg = build_supervised_windows(
+                x_tr_h, y_tr_h, y_tr_log_h, tr_imp, lookback=lookback, horizon=h, target_col=target_col
+            )
+            val_pkg = build_supervised_windows(
+                x_va_h,
+                y_va_h,
+                y_va_log_h,
+                va_imp,
+                lookback=lookback,
+                horizon=h,
+                target_col=target_col,
+                prev_scaled_frame=x_tr_h,
+                prev_meta_frame=tr_imp,
+            )
+            test_pkg = build_supervised_windows(
+                x_te_h,
+                y_te_h,
+                y_te_log_h,
+                te_imp,
+                lookback=lookback,
+                horizon=h,
+                target_col=target_col,
+                prev_scaled_frame=x_va_h,
+                prev_meta_frame=va_imp,
+            )
+
+            clean_mask = build_train_clean_mask(
+                train_pkg.is_observed,
+                train_pkg.max_window_gap,
+                max_allowed_train_gap=self._cfg.splits.max_allowed_train_gap,
+            )
+            x_train_df = train_pkg.X_df.loc[clean_mask].copy()
+            y_train = train_pkg.y_scaled[clean_mask]
+            y_train_raw = train_pkg.y_raw[clean_mask]
+
+            # Explicit flat Naive Persistence baseline repeating pm2.5[t-1] across all h steps
+            naive_train = build_naive_persistence_predictions(train_pkg.y_naive_raw[clean_mask, 0], horizon=h)
+            naive_val = build_naive_persistence_predictions(val_pkg.y_naive_raw[:, 0], horizon=h)
+            naive_test = build_naive_persistence_predictions(test_pkg.y_naive_raw[:, 0], horizon=h)
+
+            trained_pipelines: dict[str, Pipeline] = {}
+            train_preds: dict[str, np.ndarray] = {"Naive Persistence": naive_train}
+            val_preds: dict[str, np.ndarray] = {"Naive Persistence": naive_val}
+            test_preds: dict[str, np.ndarray] = {"Naive Persistence": naive_test}
+            timings: dict[str, dict[str, float]] = {"Naive Persistence": {"Train (s)": 0.0, "Infer Test (s)": 0.001}}
+
+            thresh = self._cfg.epa.unhealthy_threshold
+            self._tracking.log_model_run(
+                run_name=f"H{h}_00_Naive_Persistence_Baseline",
+                params={"strategy": f"tile(y_{{t-1}}, {h})", "horizon_hours": h, "lookback_hours": lookback},
+                val_metrics=compute_forecast_metrics(val_pkg.y_raw, naive_val, val_pkg.is_observed, naive_val, thresh),
+                test_metrics=compute_forecast_metrics(
+                    test_pkg.y_raw, naive_test, test_pkg.is_observed, naive_test, thresh
+                ),
+                train_seconds=0.0,
+                infer_test_seconds=0.001,
+            )
+
+            candidates = build_candidate_pipelines(
+                models_cfg=self._cfg.models,
+                random_state=self._cfg.random_state,
+                cache_dir=str(self._cfg.paths.cache_dir),
+                horizon=h,
+            )
+
+            for idx, (name, pipe) in enumerate(candidates.items(), start=1):
+                # Use threading backend for MultiOutputRegressor(HistGradientBoosting) so Cython/OpenMP
+                # releases the GIL without Windows loky process-spawning/OpenMP oversubscription stalls.
+                parallel_ctx = (
+                    joblib.parallel_config(backend="threading")
+                    if isinstance(pipe.named_steps["regressor"], MultiOutputRegressor)
+                    else nullcontext()
+                )
+                with parallel_ctx:
+                    t0 = time.perf_counter()
+                    pipe.fit(x_train_df, y_train)
+                    train_sec = time.perf_counter() - t0
+
+                    tr_p = np.clip(inverse_pm25(pipe.predict(x_train_df), target_scaler), 0.0, None).astype(np.float32)
+                    va_p = np.clip(inverse_pm25(pipe.predict(val_pkg.X_df), target_scaler), 0.0, None).astype(
+                        np.float32
+                    )
+
+                    t1 = time.perf_counter()
+                    te_p = np.clip(inverse_pm25(pipe.predict(test_pkg.X_df), target_scaler), 0.0, None).astype(
+                        np.float32
+                    )
+                    infer_sec = time.perf_counter() - t1
+
+                if tr_p.shape != (len(x_train_df), h) or va_p.shape != (len(val_pkg.X_df), h):
+                    raise ValueError(f"Unexpected multi-horizon prediction shape for {name}: val={va_p.shape}")
+                if te_p.shape != (len(test_pkg.X_df), h):
+                    raise ValueError(f"Unexpected test prediction shape for {name}: test={te_p.shape}")
+
+                trained_pipelines[name] = pipe
+                train_preds[name] = tr_p
+                val_preds[name] = va_p
+                test_preds[name] = te_p
+                timings[name] = {"Train (s)": round(train_sec, 2), "Infer Test (s)": round(infer_sec, 3)}
+
+                vm = compute_forecast_metrics(val_pkg.y_raw, va_p, val_pkg.is_observed, naive_val, thresh)
+                tm = compute_forecast_metrics(test_pkg.y_raw, te_p, test_pkg.is_observed, naive_test, thresh)
+                self._tracking.log_model_run(
+                    run_name=f"H{h}_0{idx}_{name}_Pipeline",
+                    params={
+                        "model": name,
+                        "horizon_hours": h,
+                        "lookback_hours": lookback,
+                        **pipe.named_steps["regressor"].get_params(),
+                    },
+                    val_metrics=vm,
+                    test_metrics=tm,
+                    train_seconds=train_sec,
+                    infer_test_seconds=infer_sec,
+                )
+                logger.info(
+                    "Trained H={} {} in {:.2f}s | Val MAE={:.3f} | Test MAE={:.3f}",
+                    h,
+                    name,
+                    train_sec,
+                    vm["MAE (µg/m3)"],
+                    tm["MAE (µg/m3)"],
+                )
+
+            tr_all_mask = np.ones_like(y_train_raw, dtype=bool)
+            rows: list[dict[str, float | str]] = []
+            for name in test_preds:
+                vm = compute_forecast_metrics(val_pkg.y_raw, val_preds[name], val_pkg.is_observed, naive_val, thresh)
+                tm = compute_forecast_metrics(
+                    test_pkg.y_raw, test_preds[name], test_pkg.is_observed, naive_test, thresh
+                )
+                trm = compute_forecast_metrics(y_train_raw, train_preds[name], tr_all_mask, unhealthy_threshold=thresh)
+                rows.append(
+                    {
+                        "Model": name,
+                        "Train_MAE": trm["MAE (µg/m3)"],
+                        "Train_RMSE": trm["RMSE (µg/m3)"],
+                        "Val_MAE": vm["MAE (µg/m3)"],
+                        "Val_RMSE": vm["RMSE (µg/m3)"],
+                        **tm,
+                        "Train (s)": timings[name]["Train (s)"],
+                        "Infer Test (s)": timings[name]["Infer Test (s)"],
+                    }
+                )
+
+            leaderboard_df = pd.DataFrame(rows).set_index("Model").sort_values("MAE (µg/m3)", ascending=True)
+
+            # Persist all trained H=6 pipelines and the preprocessor/scaler bundle under artifacts/h6/models/
+            models_dir = self._cfg.paths.h6_models_dir
+            self._artifact_repo.save_bundle(
+                {
+                    "hourly_preprocessor": preprocessor,
+                    "target_scaler": target_scaler,
+                    "lookback_hours": lookback,
+                    "horizon_hours": h,
+                    "epa_unhealthy_threshold": thresh,
+                    "feature_names_hourly": x_tr_h.columns.tolist(),
+                    "tabular_feature_names": x_train_df.columns.tolist(),
+                },
+                models_dir / "preprocessor.joblib",
+            )
+            for sk_name, sk_pipe in trained_pipelines.items():
+                self._artifact_repo.save_bundle(
+                    {"model_name": sk_name, "horizon_hours": h, "pipeline": sk_pipe},
+                    models_dir / f"{sk_name}.joblib",
+                )
+
+            best_sklearn = next(m for m in leaderboard_df.index if m in trained_pipelines and m != "DummyMean")
+            self._artifact_repo.save_bundle(
+                {
+                    "best_sklearn_name": str(best_sklearn),
+                    "horizon_hours": h,
+                    "pipeline": trained_pipelines[str(best_sklearn)],
+                    "hourly_preprocessor": preprocessor,
+                    "target_scaler": target_scaler,
+                    "lookback_hours": lookback,
+                    "epa_unhealthy_threshold": thresh,
+                },
+                models_dir / "best_sklearn_h6_bundle.joblib",
+            )
             return leaderboard_df
         finally:
             self._tracking.stop()

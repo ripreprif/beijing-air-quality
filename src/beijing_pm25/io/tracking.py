@@ -64,7 +64,7 @@ class MLflowTrackingService:
         if not self._active or not self._config.enabled:
             return
         with mlflow.start_run(run_name=run_name):
-            mlflow.log_params({k: str(v) for k, v in params.items()})
+            mlflow.log_params({k: str(v)[:250] for k, v in params.items()})
             mlflow.log_metric("train_seconds", round(float(train_seconds), 4))
             mlflow.log_metric("infer_test_seconds", round(float(infer_test_seconds), 4))
             for prefix, m_dict in [("val", val_metrics), ("test", test_metrics)]:

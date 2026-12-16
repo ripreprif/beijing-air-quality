@@ -216,14 +216,14 @@ Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu us
 - [x] ~~Saring sampel latihan bersih (`train_clean_mask_h6`) hanya pada jendela dengan `is_observed_h6.all(axis=1)` dan `max_window_gap <= MAX_ALLOWED_TRAIN_GAP` (`24` jam) agar model tidak belajar dari garis interpolasi panjang.~~
 - [x] ~~Perbarui helper `inverse_pm25` agar mendukung bentuk 1D `(N,)` maupun 2D `(N, 6)` menggunakan `target_scaler` yang di-*fit* murni pada Train, lalu verifikasi ketat dengan `assert` (`X_train_h6_df.shape[1] == 456`, `y_train_h6.shape[1] == 6`, `0 NaN`, dan tidak ada timestamp target yang melompat lintas tahun).~~
 
-## Phase 3: Penyesuaian Baseline & Model ML Tabular (`sklearn.pipeline.Pipeline`)
-- [ ] **Naive Persistence Baseline (`H=6`):** Ulang nilai aktual/kausal terakhir `pm2.5[t-1]` sebanyak 6 kolom (`np.tile(y_t_minus_1[:, None], (1, 6))`) sebagai prediksi datar untuk `H+1` s.d. `H+6`.
-- [ ] **DummyMean Baseline (`H=6`):** Latih `DummyRegressor(strategy="mean")` di dalam `Pipeline` pada `y_train_h6` `(N_train, 6)` sebagai batas kontrol rata-rata Train.
-- [ ] **Linear & Tree Models (Native Multi-Output di dalam `Pipeline`):**
-  - Latih `Ridge(**RIDGE_PARAMS)`, `DecisionTreeRegressor(**DT_PARAMS)`, dan `RandomForestRegressor(**RF_PARAMS)` langsung menggunakan `X_train_h6_df` `(N_train, 456)` dan `y_train_h6` `(N_train, 6)`.
-- [ ] **Gradient Boosting (Wrapped Multi-Output di dalam `Pipeline`):**
-  - Bungkus `HistGradientBoostingRegressor(**HGB_PARAMS)` dengan `sklearn.multioutput.MultiOutputRegressor(..., n_jobs=-1)` sebagai tahap `"regressor"` di dalam `Pipeline` untuk melatih 6 model spesialis (`H+1`..`H+6`) secara paralel.
-- [ ] Catat run `H=6` ke SQLite MLflow (`sqlite:///mlflow.db`) dan simpan seluruh `Pipeline` terlatih beserta bundel `hourly_preprocessor` (`MinMaxScaler` + `OneHotEncoder`) dan `target_scaler` ke `artifacts/h6/models/`.
+## Phase 3: Penyesuaian Baseline & Model ML Tabular (`sklearn.pipeline.Pipeline`) *(Selesai)*
+- [x] ~~**Naive Persistence Baseline (`H=6`):** Ulang nilai aktual/kausal terakhir `pm2.5[t-1]` sebanyak 6 kolom (`np.tile(y_t_minus_1[:, None], (1, 6))`) sebagai prediksi datar untuk `H+1` s.d. `H+6`.~~
+- [x] ~~**DummyMean Baseline (`H=6`):** Latih `DummyRegressor(strategy="mean")` di dalam `Pipeline` pada `y_train_h6` `(N_train, 6)` sebagai batas kontrol rata-rata Train.~~
+- [x] ~~**Linear & Tree Models (Native Multi-Output di dalam `Pipeline`):**~~
+  - ~~Latih `Ridge(**RIDGE_PARAMS)`, `DecisionTreeRegressor(**DT_PARAMS)`, dan `RandomForestRegressor(**RF_PARAMS)` langsung menggunakan `X_train_h6_df` `(N_train, 456)` dan `y_train_h6` `(N_train, 6)`.~~
+- [x] ~~**Gradient Boosting (Wrapped Multi-Output di dalam `Pipeline`):**~~
+  - ~~Bungkus `HistGradientBoostingRegressor(**HGB_PARAMS)` dengan `sklearn.multioutput.MultiOutputRegressor(..., n_jobs=-1)` sebagai tahap `"regressor"` di dalam `Pipeline` untuk melatih 6 model spesialis (`H+1`..`H+6`) secara paralel.~~
+- [x] ~~Catat run `H=6` ke SQLite MLflow (`sqlite:///mlflow.db`) dan simpan seluruh `Pipeline` terlatih beserta bundel `hourly_preprocessor` (`MinMaxScaler` + `OneHotEncoder`) dan `target_scaler` ke `artifacts/h6/models/`.~~
 
 ## Phase 4: Penyesuaian `TimesFM v3.0` Multi-Horizon (Eksekusi Inferensi via Google Colab Runtime GPU T4)
 - [ ] Gunakan `TimesFM3Forecaster` (`google/timesfm-3.0-pytorch`) dengan `context_len=512` dan argumen `horizon=6` pada `forecaster.predict_batch(..., horizon=6, return_quantiles=True, make_positive=True, use_znorm=True)`.

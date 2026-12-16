@@ -26,6 +26,7 @@ from beijing_pm25.domain.metrics import (
 )
 from beijing_pm25.domain.models import (
     build_candidate_pipelines,
+    build_naive_persistence_predictions,
     classify_epa_category,
     is_unhealthy_alert,
     make_tabular_model_pipeline,
@@ -38,6 +39,7 @@ __all__ = [
     "build_candidate_pipelines",
     "build_full_cleaned_dataset",
     "build_hourly_preprocessor",
+    "build_naive_persistence_predictions",
     "build_supervised_windows",
     "build_timesfm_causal_panel",
     "build_train_clean_mask",
