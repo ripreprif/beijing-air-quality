@@ -243,7 +243,7 @@ Aturan Eksekusi: Kerjakan bertahap per *Phase* dan **berhenti serta beri tahu us
   - ~~Tambahkan grafik lintasan ramalan *fan/trajectory* 6 titik ke depan (garis putus-putus + pita kuantil `P10–P90` untuk TimesFM) bersanding dengan garis aktual PM2.5 dan garis ambang bahaya EPA.~~
   - ~~Tambahkan tabel dan grafik perbandingan kurva degradasi error (`MAE` & `RMSE`) dari `H+1` sampai `H+6` antar-model.~~
 
-## Phase 6: Verifikasi Akhir & Kesiapan Rilis
-- [ ] Lakukan *sanity check* end-to-end pada Validation (2013) dan Final Test (2014): pastikan `H=1` dan `H=6` sama-sama berjalan bersih, bebas kebocoran scaler/imputasi/kovariat, dan hasil `H+1` konsisten dengan benchmark 1-jam.
-- [ ] Jalankan validasi kualitas paket sesuai `AGENTS.md`: eksekusi penuh `beijingpm25new.ipynb` dari atas ke bawah, `uv run ruff format --check`, `uv run ruff check src tests`, `uv run ty check src`, `uv run pytest`, dan `uv build`.
+## Phase 6: Verifikasi Akhir & Kesiapan Rilis *(Selesai — Menunggu Instruksi Commit)*
+- [x] ~~Lakukan *sanity check* end-to-end pada Validation (2013) dan Final Test (2014): pastikan `H=1` dan `H=6` sama-sama berjalan bersih, bebas kebocoran scaler/imputasi/kovariat, dan hasil `H+1` konsisten dengan benchmark 1-jam.~~
+- [x] ~~Jalankan validasi kualitas paket sesuai `AGENTS.md`: eksekusi penuh `beijingpm25new.ipynb` dari atas ke bawah, `uv run ruff format --check`, `uv run ruff check src tests`, `uv run ty check src`, `uv run pytest`, dan `uv build`.~~
 - [ ] Rapikan kode dan tunggu instruksi eksplisit user sebelum melakukan `git commit` bertahap (`feat(pipeline): support 6-hour multi-horizon target windowing`, `feat(ui): add 6-hour forecast trajectory and horizon degradation charts`).
