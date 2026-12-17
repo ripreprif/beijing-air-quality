@@ -2,17 +2,43 @@
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
+from sklearn.multioutput import MultiOutputRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.tree import DecisionTreeRegressor
 
 from beijing_pm25.config import EpaConfig, ModelsConfig
+
+
+def build_naive_persistence_predictions(
+    y_t_minus_1: np.ndarray,
+    horizon: int = 1,
+) -> np.ndarray:
+    """Builds flat Naive Persistence predictions from the last known causal value ``pm2.5[t-1]``.
+
+    Args:
+        y_t_minus_1: 1D array of shape ``(N,)`` containing ``pm2.5[t-1]`` in ``µg/m³``.
+        horizon: Forecast horizon in hours (``1`` returns ``(N,)``, ``> 1`` returns tiled ``(N, horizon)``).
+
+    Returns:
+        Float32 array of shape ``(N,)`` for ``horizon == 1`` or ``(N, horizon)`` for ``horizon > 1``.
+
+    Raises:
+        ValueError: If ``horizon < 1``.
+    """
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}.")
+    base = np.asarray(y_t_minus_1, dtype=np.float32).ravel()
+    if horizon == 1:
+        return base.copy()
+    return np.tile(base[:, None], (1, horizon))
 
 
 def make_tabular_model_pipeline(
@@ -42,18 +68,43 @@ def build_candidate_pipelines(
     models_cfg: ModelsConfig | None = None,
     random_state: int = 42,
     cache_dir: str | None = None,
+    horizon: int = 1,
 ) -> dict[str, Pipeline]:
     """Builds the 5 candidate scikit-learn regression pipelines using validated hyperparameters.
+
+    Supports both 1-step forecasting (``horizon=1``) and direct multi-horizon forecasting
+    (``horizon > 1``): ``DummyMean``, ``Ridge``, ``DecisionTree``, and ``RandomForest`` use
+    native multi-output regression, while ``HistGradientBoosting`` is wrapped in
+    ``MultiOutputRegressor(..., n_jobs=-1)`` to train one specialist regressor per horizon step.
 
     Args:
         models_cfg: Validated model hyperparameter configuration.
         random_state: Deterministic random seed applied to stochastic estimators.
         cache_dir: Optional pipeline transformer cache path.
+        horizon: Number of forecast steps (default ``1``; use ``6`` for ``t..t+5``).
 
     Returns:
         Ordered mapping from model name to unfitted ``Pipeline``.
+
+    Raises:
+        ValueError: If ``horizon < 1``.
     """
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}.")
+
     cfg = models_cfg or ModelsConfig()
+    hgb_base = HistGradientBoostingRegressor(
+        loss=cfg.hist_gradient_boosting.loss,
+        learning_rate=cfg.hist_gradient_boosting.learning_rate,
+        max_iter=cfg.hist_gradient_boosting.max_iter,
+        max_leaf_nodes=cfg.hist_gradient_boosting.max_leaf_nodes,
+        min_samples_leaf=cfg.hist_gradient_boosting.min_samples_leaf,
+        l2_regularization=cfg.hist_gradient_boosting.l2_regularization,
+        early_stopping=cfg.hist_gradient_boosting.early_stopping,
+        random_state=random_state,
+    )
+    hgb_estimator: Any = MultiOutputRegressor(hgb_base, n_jobs=-1) if horizon > 1 else hgb_base
+
     return {
         "DummyMean": make_tabular_model_pipeline(DummyRegressor(strategy="mean"), cache_dir=cache_dir),
         "Ridge": make_tabular_model_pipeline(Ridge(alpha=cfg.ridge.alpha), cache_dir=cache_dir),
@@ -76,19 +127,7 @@ def build_candidate_pipelines(
             ),
             cache_dir=cache_dir,
         ),
-        "HistGradientBoosting": make_tabular_model_pipeline(
-            HistGradientBoostingRegressor(
-                loss=cfg.hist_gradient_boosting.loss,
-                learning_rate=cfg.hist_gradient_boosting.learning_rate,
-                max_iter=cfg.hist_gradient_boosting.max_iter,
-                max_leaf_nodes=cfg.hist_gradient_boosting.max_leaf_nodes,
-                min_samples_leaf=cfg.hist_gradient_boosting.min_samples_leaf,
-                l2_regularization=cfg.hist_gradient_boosting.l2_regularization,
-                early_stopping=cfg.hist_gradient_boosting.early_stopping,
-                random_state=random_state,
-            ),
-            cache_dir=cache_dir,
-        ),
+        "HistGradientBoosting": make_tabular_model_pipeline(hgb_estimator, cache_dir=cache_dir),
     }
 
 

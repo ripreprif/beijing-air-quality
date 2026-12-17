@@ -10,16 +10,25 @@ from beijing_pm25.domain.metrics import compute_forecast_metrics, diagnose_date_
 from beijing_pm25.web.charts import (
     plot_actual_vs_predicted_curves,
     plot_benchmark_metric_bars,
+    plot_horizon_degradation_curves,
 )
 from beijing_pm25.web.state import (
     ALL_MODELS,
+    HORIZON_MODE_H1,
+    HORIZON_MODE_H6,
+    HORIZON_MODES,
     MODEL_SPECS,
     TIMESFM_COV_MODEL,
     TIMESFM_ZERO_SHOT_MODEL,
     get_epa_metrics_df,
+    get_h6_epa_metrics_df,
+    get_h6_leaderboard_df,
+    get_h6_per_horizon_df,
+    get_h6_test_predictions_df,
     get_leaderboard_df,
     get_test_predictions_df,
     get_timesfm_ablation_df,
+    has_h6_reports,
 )
 from beijing_pm25.web.ui import (
     render_html_block,
@@ -58,7 +67,8 @@ EPISODE_PRESETS: dict[str, tuple[date, date, str]] = {
 
 def _build_combined_benchmark_table(leaderboard_df: pd.DataFrame, epa_df: pd.DataFrame) -> pd.DataFrame:
     """Combines error, skill, EPA accuracy, and runtime metrics for all 7 models."""
-    merged = leaderboard_df.join(epa_df[["6-Class EPA Acc (%)", "Alarm >150 Acc (%)"]], how="left")
+    extra_cols = [c for c in ("6-Class EPA Acc (%)", "Alarm >150 Acc (%)") if c not in leaderboard_df.columns]
+    merged = leaderboard_df.join(epa_df[extra_cols], how="left") if extra_cols else leaderboard_df.copy()
     ordered = [m for m in ALL_MODELS if m in merged.index]
     table = merged.loc[
         ordered,
@@ -86,17 +96,64 @@ def _build_combined_benchmark_table(leaderboard_df: pd.DataFrame, epa_df: pd.Dat
     return table
 
 
+def _slice_h6_predictions_for_step(h6_df: pd.DataFrame, step: int) -> pd.DataFrame:
+    """Projects an H=6 trajectory DataFrame onto a standard single-step view for step ``H+step``."""
+    cols: dict[str, pd.Series] = {
+        "y_true_ugm3": h6_df[f"y_true_h{step}"],
+        "is_observed": h6_df[f"is_observed_h{step}"],
+    }
+    for model_name in ALL_MODELS:
+        src_col = f"pred_{model_name}_h{step}"
+        if src_col in h6_df.columns:
+            cols[f"pred_{model_name}"] = h6_df[src_col]
+    for q_src, q_dst in (
+        (f"timesfm_q10_h{step}", "timesfm_q10"),
+        (f"timesfm_q90_h{step}", "timesfm_q90"),
+        (f"timesfm_cov_q10_h{step}", "timesfm_cov_q10"),
+        (f"timesfm_cov_q90_h{step}", "timesfm_cov_q90"),
+    ):
+        if q_src in h6_df.columns:
+            cols[q_dst] = h6_df[q_src]
+    out = pd.DataFrame(cols, index=pd.DatetimeIndex(h6_df.index) + pd.Timedelta(hours=step - 1))
+    out.index.name = "datetime"
+    return out
+
+
 def render_models_benchmark_page() -> None:
-    """Renders the 7-Model Architecture Reference, Highlighted Leaderboard, Ablation, and Curve Explorer."""
-    leaderboard_df = get_leaderboard_df()
-    epa_df = get_epa_metrics_df()
-    test_preds_df = get_test_predictions_df()
-    ablation_df = get_timesfm_ablation_df()
+    """Renders the 7-Model Architecture Reference, Highlighted Leaderboard, H=6 Degradation, and Curve Explorer."""
+    h6_ready = has_h6_reports()
 
     render_page_header(
         title="Model & Evaluasi",
-        subtitle="7 model diuji pada 8.661 jam observasi asli tahun 2014.",
+        subtitle="7 model diuji pada tahun 2014 — bandingkan mode 1 Jam (t) dan Multi-Horizon 6 Jam (t s.d. t+5).",
     )
+
+    if h6_ready:
+        horizon_mode = st.segmented_control(
+            "Mode Horizon Evaluasi",
+            options=HORIZON_MODES,
+            default=HORIZON_MODE_H1,
+            required=True,
+            key="bench_horizon_mode",
+        )
+    else:
+        horizon_mode = HORIZON_MODE_H1
+
+    is_h6 = horizon_mode == HORIZON_MODE_H6 and h6_ready
+    if is_h6:
+        leaderboard_df = get_h6_leaderboard_df()
+        epa_df = get_h6_epa_metrics_df()
+        per_h_df = get_h6_per_horizon_df()
+        h6_preds_df = get_h6_test_predictions_df()
+        test_preds_df = _slice_h6_predictions_for_step(h6_preds_df, step=1)
+        ablation_df = None
+    else:
+        leaderboard_df = get_leaderboard_df()
+        epa_df = get_epa_metrics_df()
+        per_h_df = None
+        h6_preds_df = None
+        test_preds_df = get_test_predictions_df()
+        ablation_df = get_timesfm_ablation_df()
 
     # Section 1: Concise Explanation of All 7 Models via st.tabs
     render_section_header(
@@ -252,11 +309,67 @@ def render_models_benchmark_page() -> None:
     st.dataframe(styled_table, width="stretch")
     st.plotly_chart(plot_benchmark_metric_bars(leaderboard_df), width="stretch", theme=None)
 
+    # Section 2B: Multi-Horizon H+1..H+6 Degradation Curves & Per-Horizon Metrics Table
+    if is_h6 and per_h_df is not None:
+        render_section_header(
+            title="Kurva Degradasi Error Antar-Model (H+1 s.d. H+6)",
+            subtitle="Perbandingan kenaikan MAE dan RMSE seiring bertambahnya jarak waktu ramalan dari 1 jam hingga 6 jam ke depan (filter ketat is_observed == True).",
+        )
+        st.plotly_chart(
+            plot_horizon_degradation_curves(per_h_df, selected_models=ALL_MODELS),
+            width="stretch",
+            theme=None,
+        )
+
+        metric_options: dict[str, tuple[str, bool, str]] = {
+            "MAE (µg/m³) — makin kecil makin baik": ("MAE (µg/m3)", True, "{:.3f}"),
+            "RMSE (µg/m³) — makin kecil makin baik": ("RMSE (µg/m3)", True, "{:.3f}"),
+            "Skill vs Naive (%) — makin besar makin baik": ("Skill_vs_Naive (%)", False, "{:+.2f}%"),
+            "6-Kelas EPA Acc (%) — makin besar makin baik": ("6-Class EPA Acc (%)", False, "{:.2f}%"),
+            "Alarm >150 F1 (%) — makin besar makin baik": ("Alarm >150 F1 (%)", False, "{:.2f}%"),
+        }
+        chosen_metric_label = st.selectbox(
+            "Metrik pada Tabel Per-Horizon (H+1 s.d. H+6)",
+            options=list(metric_options.keys()),
+            index=0,
+            key="bench_h6_per_horizon_metric",
+        )
+        m_col, lower_better, m_fmt = metric_options[chosen_metric_label]
+        horizon_cols = [f"H+{s}" for s in range(1, 7)]
+        ordered_models = [m for m in leaderboard_df.index if m in per_h_df["Model"].values]
+        piv = per_h_df.pivot(index="Model", columns="Horizon", values=m_col).reindex(
+            index=ordered_models, columns=horizon_cols
+        )
+        piv_styled = (
+            piv.style.highlight_min(
+                props="background-color: rgba(16, 185, 129, 0.16); color: #065f46; font-weight: 700;",
+            )
+            if lower_better
+            else piv.style.highlight_max(
+                props="background-color: rgba(16, 185, 129, 0.16); color: #065f46; font-weight: 700;",
+            )
+        ).format(m_fmt)
+        st.dataframe(piv_styled, width="stretch")
+
     # Section 3: Interactive Actual vs Predicted Curve Explorer
     render_section_header(
         title="Grafik Interaktif: Data Aktual Sensor vs Prediksi Model",
-        subtitle="Uji respons tiap model pada episode badai kabut asap, sapuan angin Barat Laut, maupun rentang kustom 2014.",
+        subtitle=(
+            "Inspeksi respons tiap model pada horizon pilihan (H+1 s.d. H+6) sepanjang episode uji tahun 2014."
+            if is_h6
+            else "Uji respons tiap model pada episode badai kabut asap, sapuan angin Barat Laut, maupun rentang kustom 2014."
+        ),
     )
+    if is_h6 and h6_preds_df is not None:
+        chosen_step = st.segmented_control(
+            "Langkah Horizon pada Grafik Kurva",
+            options=[f"H+{s}" for s in range(1, 7)],
+            default="H+6",
+            required=True,
+            key="bench_h6_curve_step",
+        )
+        step_num = int(str(chosen_step).removeprefix("H+"))
+        test_preds_df = _slice_h6_predictions_for_step(h6_preds_df, step=step_num)
     ctrl_col1, ctrl_col2 = st.columns([1.15, 1.35])
     with ctrl_col1:
         preset_key = st.selectbox(

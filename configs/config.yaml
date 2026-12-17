@@ -15,6 +15,19 @@ paths:
   timesfm_test_cache: "artifacts/timesfm3_univariate_ctx512_test2014.parquet"
   timesfm_cov_val_cache: "artifacts/timesfm3_covariates_best_val2013.parquet"
   timesfm_cov_test_cache: "artifacts/timesfm3_covariates_best_test2014.parquet"
+  # Isolated Multi-Horizon (H=6) Output Paths (preserves H=1 artifacts untouched)
+  h6_artifacts_dir: "artifacts/h6"
+  h6_models_dir: "artifacts/h6/models"
+  h6_reports_dir: "artifacts/h6/reports"
+  h6_leaderboard_csv: "artifacts/h6/reports/leaderboard_h6_aggregate_2014.csv"
+  h6_per_horizon_metrics_csv: "artifacts/h6/reports/per_horizon_metrics_2014.csv"
+  h6_per_horizon_metrics_json: "artifacts/h6/reports/per_horizon_metrics_2014.json"
+  h6_epa_metrics_csv: "artifacts/h6/reports/epa_early_warning_h6_2014.csv"
+  h6_test_predictions_parquet: "artifacts/h6/reports/test_2014_all_predictions_h6.parquet"
+  h6_timesfm_val_cache: "artifacts/h6/timesfm3_univariate_ctx512_h6_val2013.parquet"
+  h6_timesfm_test_cache: "artifacts/h6/timesfm3_univariate_ctx512_h6_test2014.parquet"
+  h6_timesfm_cov_val_cache: "artifacts/h6/timesfm3_covariates_causal_ctx512_h6_val2013.parquet"
+  h6_timesfm_cov_test_cache: "artifacts/h6/timesfm3_covariates_causal_ctx512_h6_test2014.parquet"
 
 splits:
   active_start_dt: "2010-01-02 00:00:00"
@@ -25,6 +38,7 @@ splits:
   test_end_dt: "2014-12-31 23:00:00"
   lookback_hours: 24
   horizon_hours: 1
+  multi_horizon_hours: 6
   max_allowed_train_gap: 24
   ts_cv_splits: 5
 

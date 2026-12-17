@@ -289,3 +289,89 @@ def test_glossary_parser_loads_all_categories_and_terms_cleanly() -> None:
     filtered_blocks = [md.value for md in at_gl.markdown if "lg-glossary-table" in md.value]
     assert 1 <= len(filtered_blocks) < 7
     assert any('<mark class="lg-gl-mark">TimesFM</mark>' in block for block in filtered_blocks)
+
+
+def test_h6_reports_charts_and_streamlit_multi_horizon_views() -> None:
+    """Verifies persisted H=6 reports, 6-step trajectory predictions, and Streamlit H=6 toggles."""
+    from beijing_pm25.web.charts import plot_horizon_degradation_curves, plot_playground_forecast_h6
+    from beijing_pm25.web.state import (
+        HORIZON_MODE_H6,
+        get_h6_epa_metrics_df,
+        get_h6_leaderboard_df,
+        get_h6_per_horizon_df,
+        get_h6_test_predictions_df,
+        has_h6_reports,
+        predict_models_on_playground_h6,
+    )
+
+    assert has_h6_reports()
+    lb_h6 = get_h6_leaderboard_df()
+    per_h6 = get_h6_per_horizon_df()
+    epa_h6 = get_h6_epa_metrics_df()
+    traj_h6 = get_h6_test_predictions_df()
+
+    assert len(lb_h6) == 7
+    assert len(per_h6) == 42  # 7 models x 6 horizons
+    assert len(epa_h6) == 7
+    assert len(traj_h6) == 8755
+
+    # Verify degradation and fan/trajectory chart builders produce traces cleanly
+    fig_deg = plot_horizon_degradation_curves(per_h6, selected_models=ALL_MODELS)
+    assert len(fig_deg.data) == 14  # 7 models x (MAE + RMSE)
+
+    ts = pd.Timestamp("2014-02-25 00:00:00")
+    hist_df, x_row_df, _ = build_playground_window_and_features(ts)
+    preds_h6, pis_h6 = predict_models_on_playground_h6(
+        selected_models=ALL_MODELS,
+        target_ts=ts,
+        history_df=hist_df,
+        x_row_df=x_row_df,
+        is_modified_what_if=False,
+    )
+    assert set(preds_h6.keys()) == set(ALL_MODELS)
+    assert all(len(seq) == 6 and all(v >= 0.0 for v in seq) for seq in preds_h6.values())
+    assert TIMESFM_COV_MODEL in pis_h6 and len(pis_h6[TIMESFM_COV_MODEL][0]) == 6
+    assert TIMESFM_ZERO_SHOT_MODEL in pis_h6 and len(pis_h6[TIMESFM_ZERO_SHOT_MODEL][1]) == 6
+
+    fig_fan = plot_playground_forecast_h6(
+        history_df=hist_df,
+        target_ts=ts,
+        preds_map_h6=preds_h6,
+        actual_vals_h6=[371.0, 350.0, 330.0, 310.0, 290.0, 270.0],
+        observed_flags_h6=[True] * 6,
+        timesfm_pis_h6=pis_h6,
+    )
+    assert len(fig_fan.data) >= 10
+
+    # Headless AppTest: switch Models Benchmark page to 6 Jam (t s.d. t+5)
+    at_bench = AppTest.from_string(
+        "from beijing_pm25.web.pages.models_benchmark import render_models_benchmark_page\n"
+        "render_models_benchmark_page()",
+        default_timeout=45,
+    )
+    at_bench.run()
+    assert not at_bench.exception
+    at_bench.session_state["bench_horizon_mode"] = HORIZON_MODE_H6
+    at_bench.run()
+    assert not at_bench.exception
+
+    # Headless AppTest: switch Playground page to 6 Jam (t s.d. t+5) and submit
+    at_pg6 = AppTest.from_string(
+        "from beijing_pm25.web.pages.playground import render_playground_page\nrender_playground_page()",
+        default_timeout=60,
+    )
+    at_pg6.run()
+    assert not at_pg6.exception
+    at_pg6.session_state["playground_horizon_mode"] = HORIZON_MODE_H6
+    at_pg6.run()
+    assert not at_pg6.exception
+    at_pg6.button[0].click().run()
+    assert not at_pg6.exception
+    res6 = at_pg6.session_state["playground_last_result"]
+    assert res6["horizon_mode"] == HORIZON_MODE_H6
+    assert len(res6["preds_map_h6"]["HistGradientBoosting"]) == 6
+    assert len(res6["preds_map_h6"][TIMESFM_COV_MODEL]) == 6
+    # Verify per-model lazy loading for H=6: Ridge was NOT selected so not loaded
+    loaded_h6 = at_pg6.session_state["loaded_models"]
+    assert "HistGradientBoosting (H=6)" in loaded_h6
+    assert "Ridge (H=6)" not in loaded_h6

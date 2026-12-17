@@ -1,5 +1,6 @@
 """Filesystem repositories for raw CSV datasets, Parquet caches, and Joblib bundles."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -158,3 +159,39 @@ class ArtifactRepository:
         if not isinstance(loaded, dict):
             raise TypeError(f"Expected dict model bundle in {target}, got {type(loaded).__name__}.")
         return loaded
+
+    def save_json(self, payload: dict[str, Any], path: Path | str) -> Path:
+        """Serializes a dictionary payload to UTF-8 formatted JSON.
+
+        Args:
+            payload: JSON-serializable dictionary.
+            path: Target ``.json`` file path.
+
+        Returns:
+            Resolved path where the JSON file was written.
+        """
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return target
+
+    def load_json(self, path: Path | str) -> dict[str, Any]:
+        """Loads a JSON dictionary from disk.
+
+        Args:
+            path: Source ``.json`` file path.
+
+        Returns:
+            Parsed dictionary object.
+
+        Raises:
+            FileNotFoundError: If the JSON file does not exist.
+            TypeError: If the parsed JSON root is not a dictionary.
+        """
+        target = Path(path)
+        if not target.exists():
+            raise FileNotFoundError(f"JSON artifact not found at: {target}")
+        parsed = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict):
+            raise TypeError(f"Expected JSON object in {target}, got {type(parsed).__name__}.")
+        return parsed

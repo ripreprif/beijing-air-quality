@@ -1,6 +1,7 @@
 """Pure forecast evaluation metrics, EPA alert scoring, and regime diagnostics."""
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -151,6 +152,133 @@ def evaluate_epa_air_quality_alerts(
         )
 
     return pd.DataFrame(rows).set_index("Model").sort_values("6-Class EPA Acc (%)", ascending=False)
+
+
+def evaluate_multi_horizon_forecasts(
+    y_true_raw: np.ndarray,
+    preds_dict: dict[str, np.ndarray],
+    eval_mask: np.ndarray,
+    naive_pred_raw: np.ndarray | None = None,
+    epa_cfg: EpaConfig | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Evaluates multi-horizon ``(N, H)`` forecasts at both per-horizon (``H+1..H+H``) and aggregate levels.
+
+    Filters every horizon step ``k`` strictly on ``eval_mask[:, k] == True`` so forward-filled sensor
+    gaps are never scored. Computes regression metrics (MAE, RMSE, MedAE, R², sMAPE, Skill vs Naive)
+    and EPA early-warning classification metrics (6-Class Acc, Balanced Acc, Alarm >150 Acc/P/R/F1).
+
+    Args:
+        y_true_raw: Ground-truth PM2.5 matrix of shape ``(N, H)`` in ``µg/m³``.
+        preds_dict: Mapping from model name to predicted PM2.5 matrix of shape ``(N, H)``.
+        eval_mask: Boolean observation mask of shape ``(N, H)`` (``is_observed_h6``).
+        naive_pred_raw: Optional Naive Persistence matrix ``(N, H)`` for ``Skill_vs_Naive (%)``.
+        epa_cfg: Optional EPA threshold and bin configuration.
+
+    Returns:
+        Tuple of ``(aggregate_df, per_horizon_df, epa_aggregate_df)``.
+
+    Raises:
+        ValueError: If input arrays are not 2D or have mismatched shapes.
+    """
+    cfg = epa_cfg or EpaConfig()
+    yt_2d = np.asarray(y_true_raw, dtype=np.float64)
+    mask_2d = np.asarray(eval_mask, dtype=bool)
+    if yt_2d.ndim != 2 or mask_2d.shape != yt_2d.shape:
+        raise ValueError(f"Expected matching 2D (N, H) arrays, got y_true={yt_2d.shape}, eval_mask={mask_2d.shape}.")
+
+    horizon = yt_2d.shape[1]
+    naive_2d = np.asarray(naive_pred_raw, dtype=np.float64) if naive_pred_raw is not None else None
+    if naive_2d is not None and naive_2d.shape != yt_2d.shape:
+        raise ValueError(f"naive_pred_raw shape {naive_2d.shape} does not match y_true {yt_2d.shape}.")
+
+    agg_rows: list[dict[str, float | str]] = []
+    per_h_rows: list[dict[str, float | int | str]] = []
+
+    for model_name, raw_pred in preds_dict.items():
+        yp_2d = np.asarray(raw_pred, dtype=np.float64)
+        if yp_2d.shape != yt_2d.shape:
+            raise ValueError(f"Prediction shape for {model_name} ({yp_2d.shape}) != y_true ({yt_2d.shape}).")
+
+        # 1. Aggregate across all observed (i, k) cells in the (N, H) matrix
+        agg_reg = compute_forecast_metrics(
+            yt_2d,
+            yp_2d,
+            mask_2d,
+            naive_pred_raw=naive_2d,
+            unhealthy_threshold=cfg.unhealthy_threshold,
+        )
+        yt_all = yt_2d[mask_2d]
+        yp_all = np.clip(yp_2d[mask_2d], 0.0, None)
+        true_cat_all = pd.cut(yt_all, bins=cfg.bins, labels=cfg.labels).astype(str)
+        pred_cat_all = pd.cut(yp_all, bins=cfg.bins, labels=cfg.labels).astype(str)
+        agg_epa_acc = round(float(accuracy_score(true_cat_all, pred_cat_all) * 100.0), 2)
+        agg_rows.append({"Model": model_name, **agg_reg, "6-Class EPA Acc (%)": agg_epa_acc})
+
+        # 2. Per-horizon evaluation (H+1 .. H+H) filtered strictly on is_observed[:, k] == True
+        for step_idx in range(horizon):
+            step_mask = mask_2d[:, step_idx]
+            step_naive = naive_2d[:, step_idx] if naive_2d is not None else None
+            reg_m = compute_forecast_metrics(
+                yt_2d[:, step_idx],
+                yp_2d[:, step_idx],
+                step_mask,
+                naive_pred_raw=step_naive,
+                unhealthy_threshold=cfg.unhealthy_threshold,
+            )
+            yt_s = yt_2d[step_mask, step_idx]
+            yp_s = np.clip(yp_2d[step_mask, step_idx], 0.0, None)
+            true_cat_s = pd.cut(yt_s, bins=cfg.bins, labels=cfg.labels).astype(str)
+            pred_cat_s = pd.cut(yp_s, bins=cfg.bins, labels=cfg.labels).astype(str)
+            true_hi_s = yt_s > cfg.unhealthy_threshold
+            pred_hi_s = yp_s > cfg.unhealthy_threshold
+
+            per_h_rows.append(
+                {
+                    "Model": model_name,
+                    "Horizon": f"H+{step_idx + 1}",
+                    "Step": step_idx + 1,
+                    "Observed": int(step_mask.sum()),
+                    **reg_m,
+                    "6-Class EPA Acc (%)": round(float(accuracy_score(true_cat_s, pred_cat_s) * 100.0), 2),
+                    "6-Class Balanced Acc (%)": round(
+                        float(balanced_accuracy_score(true_cat_s, pred_cat_s) * 100.0), 2
+                    ),
+                    "Alarm >150 Acc (%)": round(float(accuracy_score(true_hi_s, pred_hi_s) * 100.0), 2),
+                    "Alarm >150 Precision (%)": round(
+                        float(precision_score(true_hi_s, pred_hi_s, zero_division=0) * 100.0), 2
+                    ),
+                    "Alarm >150 Recall (%)": round(
+                        float(recall_score(true_hi_s, pred_hi_s, zero_division=0) * 100.0), 2
+                    ),
+                    "Alarm >150 F1 (%)": round(float(f1_score(true_hi_s, pred_hi_s, zero_division=0) * 100.0), 2),
+                }
+            )
+
+    aggregate_df = pd.DataFrame(agg_rows).set_index("Model").sort_values("MAE (µg/m3)", ascending=True)
+    per_horizon_df = pd.DataFrame(per_h_rows)
+    epa_aggregate_df = evaluate_epa_air_quality_alerts(yt_2d, preds_dict, mask_2d, epa_cfg=cfg)
+    return aggregate_df, per_horizon_df, epa_aggregate_df
+
+
+def build_per_horizon_metrics_json_payload(
+    aggregate_df: pd.DataFrame,
+    per_horizon_df: pd.DataFrame,
+    epa_df: pd.DataFrame,
+    horizon: int = 6,
+) -> dict[str, Any]:
+    """Serializes aggregate and per-horizon evaluation tables into a clean JSON-ready dict."""
+    per_model: dict[str, list[dict[str, Any]]] = {}
+    for model_name, grp in per_horizon_df.groupby("Model", sort=False):
+        ordered = grp.sort_values("Step")
+        per_model[str(model_name)] = ordered.drop(columns=["Model"]).to_dict(orient="records")
+
+    return {
+        "horizon": int(horizon),
+        "models": [str(m) for m in aggregate_df.index],
+        "aggregate": {str(m): row.to_dict() for m, row in aggregate_df.iterrows()},
+        "epa_aggregate": {str(m): row.to_dict() for m, row in epa_df.iterrows()},
+        "per_horizon": per_model,
+    }
 
 
 def normalize_test_date_bounds(

@@ -31,6 +31,18 @@ class PathsConfig(BaseModel):
     timesfm_test_cache: Path = Path("artifacts/timesfm3_univariate_ctx512_test2014.parquet")
     timesfm_cov_val_cache: Path = Path("artifacts/timesfm3_covariates_best_val2013.parquet")
     timesfm_cov_test_cache: Path = Path("artifacts/timesfm3_covariates_best_test2014.parquet")
+    h6_artifacts_dir: Path = Path("artifacts/h6")
+    h6_models_dir: Path = Path("artifacts/h6/models")
+    h6_reports_dir: Path = Path("artifacts/h6/reports")
+    h6_leaderboard_csv: Path = Path("artifacts/h6/reports/leaderboard_h6_aggregate_2014.csv")
+    h6_per_horizon_metrics_csv: Path = Path("artifacts/h6/reports/per_horizon_metrics_2014.csv")
+    h6_per_horizon_metrics_json: Path = Path("artifacts/h6/reports/per_horizon_metrics_2014.json")
+    h6_epa_metrics_csv: Path = Path("artifacts/h6/reports/epa_early_warning_h6_2014.csv")
+    h6_test_predictions_parquet: Path = Path("artifacts/h6/reports/test_2014_all_predictions_h6.parquet")
+    h6_timesfm_val_cache: Path = Path("artifacts/h6/timesfm3_univariate_ctx512_h6_val2013.parquet")
+    h6_timesfm_test_cache: Path = Path("artifacts/h6/timesfm3_univariate_ctx512_h6_test2014.parquet")
+    h6_timesfm_cov_val_cache: Path = Path("artifacts/h6/timesfm3_covariates_causal_ctx512_h6_val2013.parquet")
+    h6_timesfm_cov_test_cache: Path = Path("artifacts/h6/timesfm3_covariates_causal_ctx512_h6_test2014.parquet")
 
 
 class SplitConfig(BaseModel):
@@ -46,6 +58,7 @@ class SplitConfig(BaseModel):
     test_end_dt: str = "2014-12-31 23:00:00"
     lookback_hours: int = Field(default=24, ge=1)
     horizon_hours: int = Field(default=1, ge=1)
+    multi_horizon_hours: int = Field(default=6, ge=2)
     max_allowed_train_gap: int = Field(default=24, ge=0)
     ts_cv_splits: int = Field(default=5, ge=2)
 

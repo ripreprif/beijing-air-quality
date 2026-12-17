@@ -10,18 +10,27 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from beijing_pm25.web.charts import plot_blind_day_forecast, plot_playground_forecast
+from beijing_pm25.web.charts import (
+    plot_blind_day_forecast,
+    plot_playground_forecast,
+    plot_playground_forecast_h6,
+)
 from beijing_pm25.web.state import (
     ALL_MODELS,
     BLIND_TRAIN_MODELS,
+    HORIZON_MODE_H1,
+    HORIZON_MODE_H6,
+    HORIZON_MODES,
     TIMESFM_COV_MODEL,
     TIMESFM_ZERO_SHOT_MODEL,
     build_playground_window_and_features,
     get_cleaned_dataset_df,
     get_loaded_models,
     get_train_seasonal_profile,
+    has_h6_reports,
     predict_blind_train_only_for_day,
     predict_models_on_playground,
+    predict_models_on_playground_h6,
 )
 from beijing_pm25.web.ui import (
     get_epa_badge_info,
@@ -675,13 +684,107 @@ def _render_result_verdict(result: dict[str, Any]) -> None:
     )
 
 
+def _render_result_verdict_h6(result: dict[str, Any]) -> None:
+    """Renders an executive summary banner for 6-hour-ahead (H+1..H+6) trajectory predictions."""
+    res_ts: pd.Timestamp = result["target_ts"]
+    preds_map_h6: dict[str, list[float]] = result["preds_map_h6"]
+    actual_vals_h6: list[float] = result["actual_vals_h6"]
+    obs_flags_h6: list[bool] = result["observed_flags_h6"]
+    lag1_val: float = result["lag1_val"]
+    is_mod: bool = result["is_modified"]
+    changed_params: list[tuple[str, str, str]] = result.get("changed_params", [])
+
+    end_ts = res_ts + pd.Timedelta(hours=5)
+    peak_model, peak_seq = max(preds_map_h6.items(), key=lambda kv: max(kv[1]))
+    peak_val = float(max(peak_seq))
+    peak_badge = get_epa_badge_info(peak_val)
+
+    if not is_mod and any(obs_flags_h6):
+        obs_actuals = [v for v, ok in zip(actual_vals_h6, obs_flags_h6, strict=False) if ok]
+        actual_peak = float(max(obs_actuals))
+        actual_peak_badge = get_epa_badge_info(actual_peak)
+
+        def _mae6(seq: list[float]) -> float:
+            errs = [abs(p - a) for p, a, ok in zip(seq, actual_vals_h6, obs_flags_h6, strict=False) if ok]
+            return float(np.mean(errs)) if errs else float("inf")
+
+        best_model, best_seq = min(preds_map_h6.items(), key=lambda kv: _mae6(kv[1]))
+        best_mae6 = _mae6(best_seq)
+        summary_html = (
+            f"Pada rentang 6 jam <strong>{res_ts.strftime('%d %b %Y %H:%M')} s.d. {end_ts.strftime('%H:%M')}</strong>, "
+            f"puncak aktual sensor mencapai <strong>{actual_peak:.1f} µg/m³</strong> "
+            f"(<strong>{escape(actual_peak_badge.short_label)}</strong>). Dari model yang dipilih, "
+            f"<strong>{escape(best_model)}</strong> mencatat rata-rata error 6-jam terendah sebesar "
+            f"<strong>{best_mae6:.2f} µg/m³</strong>."
+        )
+        tiles_html = f"""
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">Puncak Aktual (t s.d. t+5)</div>
+            <div class="lg-verdict-tile-val">{actual_peak:.1f} µg/m³</div>
+            <div class="lg-verdict-tile-sub">{escape(actual_peak_badge.level_code)} · {escape(actual_peak_badge.short_label)}</div>
+        </div>
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">Model Terbaik (MAE 6 Jam)</div>
+            <div class="lg-verdict-tile-val">{escape(best_model)}</div>
+            <div class="lg-verdict-tile-sub">MAE 6 jam: {best_mae6:.2f} µg/m³ · H+6: {best_seq[-1]:.1f} µg/m³</div>
+        </div>
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">Puncak Ramalan 6 Jam</div>
+            <div class="lg-verdict-tile-val">{peak_val:.1f} µg/m³</div>
+            <div class="lg-verdict-tile-sub">{escape(peak_model)} · {escape(peak_badge.short_label)}</div>
+        </div>
+        """
+        diff_block = ""
+    else:
+        avg_h6 = float(np.mean([seq[-1] for seq in preds_map_h6.values()]))
+        delta_6h = avg_h6 - lag1_val
+        diff_chips = "".join(
+            f'<span class="lg-diff-chip">{escape(label)}: {escape(old_v)} &rarr; {escape(new_v)}</span>'
+            for label, old_v, new_v in changed_params
+        )
+        diff_block = f'<div class="lg-diff-row">{diff_chips}</div>' if diff_chips else ""
+        summary_html = (
+            f"Berdasarkan kondisi awal 1 jam lalu (<strong>{lag1_val:.1f} µg/m³</strong>), lintasan ramalan 6 jam "
+            f"(<strong>{res_ts.strftime('%H:%M')}–{end_ts.strftime('%H:%M')}</strong>) diproyeksikan mencapai puncak "
+            f"<strong>{peak_val:.1f} µg/m³</strong> (<strong>{escape(peak_badge.short_label)}</strong>) dan rata-rata "
+            f"<strong>{avg_h6:.1f} µg/m³</strong> pada jam ke-6 (<strong>{delta_6h:+.1f} µg/m³</strong>)."
+        )
+        tiles_html = f"""
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">PM2.5 Awal (1 Jam Lalu)</div>
+            <div class="lg-verdict-tile-val">{lag1_val:.1f} µg/m³</div>
+            <div class="lg-verdict-tile-sub">{escape(get_epa_badge_info(lag1_val).short_label)}</div>
+        </div>
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">Puncak Proyeksi 6 Jam</div>
+            <div class="lg-verdict-tile-val">{peak_val:.1f} µg/m³</div>
+            <div class="lg-verdict-tile-sub">{escape(peak_badge.level_code)} · {escape(peak_badge.short_label)}</div>
+        </div>
+        <div class="lg-verdict-tile">
+            <div class="lg-verdict-tile-label">Rata-rata Proyeksi H+6</div>
+            <div class="lg-verdict-tile-val">{avg_h6:.1f} µg/m³</div>
+            <div class="lg-verdict-tile-sub">Perubahan 6 jam: {delta_6h:+.1f} µg/m³</div>
+        </div>
+        """
+
+    render_html_block(
+        f"""
+        <section class="lg-verdict-section">
+            <div class="lg-verdict-grid">{tiles_html}</div>
+            <p class="lg-verdict-summary">{summary_html}</p>
+            {diff_block}
+        </section>
+        """
+    )
+
+
 def render_playground_page() -> None:
     """Renders the guided, user-friendly 3-mode Forecasting Playground page."""
     clean_df = get_cleaned_dataset_df()
 
     render_page_header(
         title="Uji Coba Ramal",
-        subtitle="Kejadian nyata 2014, tebak buta, atau simulasi cuaca — ramal 1 jam ke depan.",
+        subtitle="Kejadian nyata 2014, tebak buta, atau simulasi cuaca — ramal 1 jam (t) atau 6 jam (t s.d. t+5).",
     )
 
     # Collapsible Plain-Language Glossary for First-Time Users
@@ -969,13 +1072,28 @@ def render_playground_page() -> None:
     # Step 3: Explicit Form
     render_section_header(
         eyebrow="LANGKAH 03",
-        title="Pilih Model AI & Jalankan Prediksi" if not is_whatif_mode else "Atur Model & Parameter Simulasi Cuaca",
+        title="Pilih Horizon, Model AI & Jalankan Prediksi"
+        if not is_whatif_mode
+        else "Atur Horizon, Model & Parameter Simulasi Cuaca",
         subtitle=(
-            f"Pilih 1 hingga {len(ALL_MODELS)} model untuk diadu akurasinya. Hanya model yang Anda pilih yang dimuat ke RAM."
+            f"Pilih mode horizon 1 Jam atau 6 Jam serta 1 hingga {len(ALL_MODELS)} model. Hanya model yang Anda pilih yang dimuat ke RAM."
             if not is_whatif_mode
             else "Geser parameter yang ingin Anda ubah (nilai asli sensor ditampilkan sebagai pembanding di bawah tiap kontrol)."
         ),
     )
+
+    h6_ready = has_h6_reports()
+    if h6_ready:
+        horizon_mode = st.segmented_control(
+            "Mode Horizon Ramalan",
+            options=HORIZON_MODES,
+            default=HORIZON_MODE_H1,
+            required=True,
+            key="playground_horizon_mode",
+        )
+    else:
+        horizon_mode = HORIZON_MODE_H1
+    is_h6_mode = horizon_mode == HORIZON_MODE_H6 and h6_ready
 
     recipe_key_suffix = f"{ts_key}_{active_recipe.slug}"
     with st.form(key="forecasting_playground_form"):
@@ -1164,53 +1282,200 @@ def render_playground_page() -> None:
             target_ts=target_ts,
             weather_overrides=user_inputs if is_modified else None,
         )
-        preds_map, timesfm_pis = predict_models_on_playground(
-            selected_models=selected_models,
-            target_ts=target_ts,
-            history_df=history_df,
-            x_row_df=x_row_df,
-            is_modified_what_if=is_modified,
-            use_live_timesfm_on_what_if=use_live_tfm,
-        )
-        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        if is_h6_mode:
+            preds_map_h6, timesfm_pis_h6 = predict_models_on_playground_h6(
+                selected_models=selected_models,
+                target_ts=target_ts,
+                history_df=history_df,
+                x_row_df=x_row_df,
+                is_modified_what_if=is_modified,
+                use_live_timesfm_on_what_if=use_live_tfm,
+            )
+            elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+            future_idx = pd.date_range(target_ts, periods=6, freq="h")
+            actual_slice = clean_df.reindex(future_idx)
+            actual_vals_h6 = [
+                float(v) if pd.notna(v) else float("nan") for v in actual_slice["pm2.5"].to_numpy(dtype=float)
+            ]
+            obs_flags_h6 = [bool(v) if pd.notna(v) else False for v in actual_slice["is_observed"].to_numpy()]
+            st.session_state["playground_last_result"] = {
+                "mode": selected_mode,
+                "horizon_mode": HORIZON_MODE_H6,
+                "scenario_ts": ts_key,
+                "target_ts": target_ts,
+                "history_df": history_df,
+                "preds_map_h6": preds_map_h6,
+                "timesfm_pis_h6": timesfm_pis_h6,
+                "actual_vals_h6": actual_vals_h6,
+                "observed_flags_h6": obs_flags_h6,
+                "lag1_val": float(history_df["pm2.5"].iloc[-1]),
+                "is_modified": is_modified,
+                "is_blind": False,
+                "requested_whatif": is_whatif_mode,
+                "changed_params": changed_params,
+                "scenario_tag": scenario_spec.tag,
+                "elapsed_ms": elapsed_ms,
+            }
+        else:
+            preds_map, timesfm_pis = predict_models_on_playground(
+                selected_models=selected_models,
+                target_ts=target_ts,
+                history_df=history_df,
+                x_row_df=x_row_df,
+                is_modified_what_if=is_modified,
+                use_live_timesfm_on_what_if=use_live_tfm,
+            )
+            elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
-        st.session_state["playground_last_result"] = {
-            "mode": selected_mode,
-            "scenario_ts": ts_key,
-            "target_ts": target_ts,
-            "history_df": history_df,
-            "preds_map": preds_map,
-            "timesfm_pis": timesfm_pis,
-            "actual_val": float(target_row["pm2.5"]),
-            "is_observed": bool(target_row["is_observed"]),
-            "lag1_val": float(history_df["pm2.5"].iloc[-1]),
-            "is_modified": is_modified,
-            "is_blind": False,
-            "requested_whatif": is_whatif_mode,
-            "changed_params": changed_params,
-            "scenario_tag": scenario_spec.tag,
-            "elapsed_ms": elapsed_ms,
-        }
+            st.session_state["playground_last_result"] = {
+                "mode": selected_mode,
+                "horizon_mode": HORIZON_MODE_H1,
+                "scenario_ts": ts_key,
+                "target_ts": target_ts,
+                "history_df": history_df,
+                "preds_map": preds_map,
+                "timesfm_pis": timesfm_pis,
+                "actual_val": float(target_row["pm2.5"]),
+                "is_observed": bool(target_row["is_observed"]),
+                "lag1_val": float(history_df["pm2.5"].iloc[-1]),
+                "is_modified": is_modified,
+                "is_blind": False,
+                "requested_whatif": is_whatif_mode,
+                "changed_params": changed_params,
+                "scenario_tag": scenario_spec.tag,
+                "elapsed_ms": elapsed_ms,
+            }
 
     result = st.session_state.get("playground_last_result")
+    expected_h_mode = HORIZON_MODE_H6 if is_h6_mode else HORIZON_MODE_H1
     is_stale_context = result is not None and (
-        result.get("mode") != selected_mode or result.get("scenario_ts") != ts_key
+        result.get("mode") != selected_mode
+        or result.get("scenario_ts") != ts_key
+        or result.get("horizon_mode", HORIZON_MODE_H1) != expected_h_mode
     )
     if result is None or is_stale_context:
         st.caption(
-            "Mode atau skenario baru dipilih — tekan tombol di atas untuk menghitung prediksi terbaru."
+            "Mode, horizon, atau skenario baru dipilih — tekan tombol di atas untuk menghitung prediksi terbaru."
             if is_stale_context
             else "Tekan tombol di atas untuk menjalankan prediksi dan melihat hasil lengkapnya."
         )
         return
 
     res_ts = result["target_ts"]
-    preds_map = result["preds_map"]
     lag1_val: float = result["lag1_val"]
-    actual_val = result["actual_val"]
-    is_obs = result["is_observed"]
     is_mod: bool = result["is_modified"]
     requested_whatif: bool = bool(result.get("requested_whatif", False))
+
+    if result.get("horizon_mode") == HORIZON_MODE_H6:
+        preds_map_h6: dict[str, list[float]] = result["preds_map_h6"]
+        timesfm_pis_h6: dict[str, tuple[list[float], list[float]]] = dict(result.get("timesfm_pis_h6", {}))
+        actual_vals_h6: list[float] = result["actual_vals_h6"]
+        obs_flags_h6: list[bool] = result["observed_flags_h6"]
+        end_ts = res_ts + pd.Timedelta(hours=5)
+
+        render_section_header(
+            eyebrow="LANGKAH 04 · HASIL LINTASAN 6 JAM (H+1 s.d. H+6)",
+            title=f"Hasil Ramalan 6 Jam — {res_ts.strftime('%d %b %Y %H:%M')} s.d. {end_ts.strftime('%H:%M')}",
+        )
+        if requested_whatif and not is_mod:
+            st.warning("Belum ada parameter cuaca yang diubah — hasil ditampilkan sebagai uji kejadian nyata 6 jam.")
+
+        _render_result_verdict_h6(result)
+
+        fig_h6 = plot_playground_forecast_h6(
+            history_df=result["history_df"],
+            target_ts=res_ts,
+            preds_map_h6=preds_map_h6,
+            actual_vals_h6=None if is_mod else actual_vals_h6,
+            observed_flags_h6=None if is_mod else obs_flags_h6,
+            timesfm_pis_h6=timesfm_pis_h6,
+        )
+        st.plotly_chart(fig_h6, width="stretch", theme=None)
+
+        with st.expander("Cara membaca grafik lintasan 6 jam (fan/trajectory) di atas"):
+            st.markdown(
+                "- **Garis hitam bertitik bulat**: Riwayat konsentrasi PM2.5 selama 24 jam terakhir (`t-24` s.d. `t-1`).\n"
+                "- **Garis putus-putus & titik belah ketupat berwarna**: Lintasan ramalan 6 titik ke depan (`H+1` s.d. `H+6`, "
+                "jam `t` sampai `t+5`) untuk masing-masing model.\n"
+                "- **Pita arsir semi-transparan (TimesFM)**: Pita ketidakpastian kuantil `P10–P90` yang melebar secara alami "
+                "seiring bertambahnya jarak waktu ramalan.\n"
+                "- **Garis hitam solid + bintang emas** *(pada Uji Kejadian Nyata)*: Fakta sensor asli dari jam `t` s.d. `t+5`."
+            )
+
+        render_section_header(
+            title="Status Bahaya Puncak 6 Jam Per Model (Standar US EPA)",
+            subtitle="Setiap kartu menampilkan konsentrasi maksimum yang diprediksi dalam 6 jam ke depan (H+1..H+6) sebagai dasar peringatan dini.",
+            level=3,
+        )
+        h6_items = list(preds_map_h6.items())
+        obs_actuals_only = [v for v, ok in zip(actual_vals_h6, obs_flags_h6, strict=False) if ok]
+        ref_peak_actual = float(max(obs_actuals_only)) if (not is_mod and obs_actuals_only) else None
+        if len(h6_items) == 1:
+            m_name, seq = h6_items[0]
+            peak_idx = int(np.argmax(seq))
+            pi_pair = (
+                (timesfm_pis_h6[m_name][0][peak_idx], timesfm_pis_h6[m_name][1][peak_idx])
+                if m_name in timesfm_pis_h6
+                else None
+            )
+            render_epa_result_card(
+                f"{m_name} (Puncak H+{peak_idx + 1})",
+                float(seq[peak_idx]),
+                lag1_val=lag1_val,
+                timesfm_pi=pi_pair,
+                actual_val=ref_peak_actual,
+            )
+        else:
+            cols = st.columns(2)
+            for idx, (m_name, seq) in enumerate(h6_items):
+                peak_idx = int(np.argmax(seq))
+                pi_pair = (
+                    (timesfm_pis_h6[m_name][0][peak_idx], timesfm_pis_h6[m_name][1][peak_idx])
+                    if m_name in timesfm_pis_h6
+                    else None
+                )
+                with cols[idx % 2]:
+                    render_epa_result_card(
+                        f"{m_name} (Puncak H+{peak_idx + 1})",
+                        float(seq[peak_idx]),
+                        lag1_val=lag1_val,
+                        timesfm_pi=pi_pair,
+                        actual_val=ref_peak_actual,
+                    )
+
+        # Hourly H+1..H+6 schedule table comparing all selected models vs actuals
+        future_ts = pd.date_range(res_ts, periods=6, freq="h")
+        sched_rows: list[dict[str, Any]] = []
+        for step in range(6):
+            r_dict: dict[str, Any] = {
+                "Horizon": f"H+{step + 1}",
+                "Waktu": future_ts[step].strftime("%d %b %H:%M"),
+            }
+            if not is_mod:
+                r_dict["Aktual (µg/m³)"] = round(actual_vals_h6[step], 1) if obs_flags_h6[step] else None
+            for m_name, seq in h6_items:
+                r_dict[m_name] = round(float(seq[step]), 2)
+            sched_rows.append(r_dict)
+
+        render_section_header(
+            title="Jadwal Proyeksi Per Jam (H+1 s.d. H+6)",
+            subtitle="Perbandingan angka prediksi tiap jam ke depan (µg/m³) untuk seluruh model yang dipilih.",
+            level=3,
+        )
+        st.dataframe(pd.DataFrame(sched_rows), width="stretch", hide_index=True)
+
+        mode_label = (
+            "Simulasi 'Bagaimana Jika?' 6 Jam (Dimodifikasi)" if is_mod else "Uji Kejadian Nyata (Multi-Horizon 6 Jam)"
+        )
+        active_models_str = ", ".join(sorted(get_loaded_models())) or "Tidak ada"
+        st.caption(
+            f"Mode: {mode_label} · Waktu proses {result['elapsed_ms']:.1f} ms · Model di RAM: {active_models_str}"
+        )
+        return
+
+    preds_map = result["preds_map"]
+    actual_val = result["actual_val"]
+    is_obs = result["is_observed"]
     timesfm_pis: dict[str, tuple[float, float]] = dict(result.get("timesfm_pis", {}))
 
     render_section_header(

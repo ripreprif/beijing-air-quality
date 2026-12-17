@@ -827,3 +827,253 @@ def plot_blind_day_forecast(
         },
     )
     return fig
+
+
+def plot_horizon_degradation_curves(
+    per_horizon_df: pd.DataFrame,
+    selected_models: list[str] | None = None,
+) -> go.Figure:
+    """Builds side-by-side MAE and RMSE degradation curves from H+1 to H+6 across models."""
+    available_models = list(dict.fromkeys(per_horizon_df["Model"].astype(str).tolist()))
+    models_to_plot = [m for m in (selected_models or available_models) if m in available_models]
+
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=(
+            "Degradasi Error MAE (H+1 s.d. H+6)",
+            "Degradasi Error RMSE (H+1 s.d. H+6)",
+        ),
+        horizontal_spacing=0.12,
+    )
+
+    for model_name in models_to_plot:
+        sub = per_horizon_df.loc[per_horizon_df["Model"] == model_name].sort_values("Step")
+        color = MODEL_COLORS.get(model_name, "#2563eb")
+        dash = "dot" if model_name == "Naive Persistence" else "solid"
+        fig.add_trace(
+            go.Scatter(
+                x=sub["Horizon"],
+                y=sub["MAE (µg/m3)"],
+                mode="lines+markers",
+                name=model_name,
+                legendgroup=model_name,
+                line={"color": color, "width": 2.3, "dash": dash},
+                marker={"size": 7, "color": color, "line": {"width": 1.2, "color": "#ffffff"}},
+                hovertemplate=f"<b>{model_name}</b><br>%{{x}} MAE: <b>%{{y:.3f}} µg/m³</b><extra></extra>",
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=sub["Horizon"],
+                y=sub["RMSE (µg/m3)"],
+                mode="lines+markers",
+                name=model_name,
+                legendgroup=model_name,
+                showlegend=False,
+                line={"color": color, "width": 2.3, "dash": dash},
+                marker={"size": 7, "color": color, "line": {"width": 1.2, "color": "#ffffff"}},
+                hovertemplate=f"<b>{model_name}</b><br>%{{x}} RMSE: <b>%{{y:.3f}} µg/m³</b><extra></extra>",
+            ),
+            row=1,
+            col=2,
+        )
+
+    fig.update_xaxes(title_text="Jarak Horizon Ramalan", gridcolor=GLASS_GRID_COLOR, row=1, col=1)
+    fig.update_xaxes(title_text="Jarak Horizon Ramalan", gridcolor=GLASS_GRID_COLOR, row=1, col=2)
+    fig.update_yaxes(title_text="MAE (µg/m³)", gridcolor=GLASS_GRID_COLOR, row=1, col=1)
+    fig.update_yaxes(title_text="RMSE (µg/m³)", gridcolor=GLASS_GRID_COLOR, row=1, col=2)
+    fig.update_layout(PLOTLY_LAYOUT_DEFAULTS)
+    fig.update_layout(
+        height=450,
+        margin={"l": 54, "r": 26, "t": 56, "b": 106},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.22,
+            "xanchor": "center",
+            "x": 0.5,
+            "bgcolor": "rgba(255, 255, 255, 0.65)",
+        },
+    )
+    return fig
+
+
+def plot_playground_forecast_h6(
+    history_df: pd.DataFrame,
+    target_ts: pd.Timestamp,
+    preds_map_h6: dict[str, list[float]],
+    actual_vals_h6: list[float] | None = None,
+    observed_flags_h6: list[bool] | None = None,
+    timesfm_pis_h6: dict[str, tuple[list[float], list[float]]] | None = None,
+) -> go.Figure:
+    """Builds a 24h context + 6-hour-ahead (t..t+5) fan/trajectory forecast chart with TimesFM P10-P90 bands."""
+    fig = go.Figure()
+    horizon = max((len(v) for v in preds_map_h6.values()), default=6)
+    future_ts = pd.date_range(target_ts, periods=horizon, freq="h")
+
+    max_vals: list[float] = [float(history_df["pm2.5"].max()), 150.0]
+    for seq in preds_map_h6.values():
+        if seq:
+            max_vals.append(float(max(seq)))
+    if actual_vals_h6 is not None and observed_flags_h6 is not None:
+        obs_actuals = [v for v, ok in zip(actual_vals_h6, observed_flags_h6, strict=False) if ok]
+        if obs_actuals:
+            max_vals.append(float(max(obs_actuals)))
+    if timesfm_pis_h6:
+        for _, q90_seq in timesfm_pis_h6.values():
+            if q90_seq:
+                max_vals.append(float(max(q90_seq)))
+    y_ceiling = max(175.0, max(max_vals) * 1.18)
+
+    epa_bands = [
+        (0.0, 35.4, "rgba(16, 185, 129, 0.06)"),
+        (35.4, 125.4, "rgba(245, 158, 11, 0.06)"),
+        (125.4, 225.4, "rgba(239, 68, 68, 0.06)"),
+        (225.4, max(250.0, y_ceiling), "rgba(127, 29, 29, 0.07)"),
+    ]
+    for y0, y1, fill in epa_bands:
+        if y0 < y_ceiling:
+            fig.add_hrect(y0=y0, y1=min(y1, y_ceiling), fillcolor=fill, line_width=0, layer="below")
+
+    # Subtle shaded region marking the 6-hour forecast window (t .. t+5)
+    fig.add_vrect(
+        x0=future_ts[0] - pd.Timedelta(minutes=30),
+        x1=future_ts[-1] + pd.Timedelta(minutes=30),
+        fillcolor="rgba(15, 118, 110, 0.06)",
+        line_width=1,
+        line_dash="dot",
+        line_color="rgba(15, 118, 110, 0.30)",
+        layer="below",
+    )
+
+    last_ts = history_df.index[-1]
+    last_pm = float(history_df["pm2.5"].iloc[-1])
+
+    # TimesFM P10-P90 uncertainty fan bands across H+1..H+6
+    if timesfm_pis_h6:
+        for model_name, (q10_seq, q90_seq) in timesfm_pis_h6.items():
+            meta = _TIMESFM_PI_META.get(model_name)
+            fill_rgba = meta[2] if meta else "rgba(5, 150, 105, 0.15)"
+            pi_label = meta[3] if meta else f"Pita P10–P90 {model_name}"
+            x_band = [last_ts, *future_ts.tolist()]
+            y_hi = [last_pm, *q90_seq]
+            y_lo = [last_pm, *q10_seq]
+            fig.add_trace(
+                go.Scatter(
+                    x=x_band,
+                    y=y_hi,
+                    mode="lines",
+                    line={"width": 0},
+                    showlegend=False,
+                    hoverinfo="skip",
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=x_band,
+                    y=y_lo,
+                    mode="lines",
+                    line={"width": 0},
+                    fill="tonexty",
+                    fillcolor=fill_rgba,
+                    name=pi_label,
+                    hovertemplate=f"{pi_label} (P10): %{{y:.1f}} µg/m³<extra></extra>",
+                )
+            )
+
+    # 24-hour historical sensor curve (t-24 .. t-1)
+    fig.add_trace(
+        go.Scatter(
+            x=history_df.index,
+            y=history_df["pm2.5"],
+            mode="lines+markers",
+            name="Histori 24 Jam (t-24 s.d. t-1)",
+            line={"color": "#0b1324", "width": 2.4},
+            marker={"size": 5.5, "color": "#0b1324", "line": {"width": 1.1, "color": "#ffffff"}},
+            hovertemplate="Histori %{x|%d %b %H:%M}: <b>%{y:.1f} µg/m³</b><extra></extra>",
+        )
+    )
+
+    # Dashed 6-step forecast trajectories per selected model
+    for model_name, pred_seq in preds_map_h6.items():
+        color = MODEL_COLORS.get(model_name, "#2563eb")
+        x_traj = [last_ts, *future_ts.tolist()]
+        y_traj = [last_pm, *pred_seq]
+        fig.add_trace(
+            go.Scatter(
+                x=x_traj,
+                y=y_traj,
+                mode="lines+markers",
+                name=f"Lintasan {model_name}",
+                line={"color": color, "width": 2.2, "dash": "dash"},
+                marker={
+                    "size": [0] + [9] * len(pred_seq),
+                    "color": color,
+                    "symbol": "diamond",
+                    "line": {"width": 1.3, "color": "#ffffff"},
+                },
+                hovertemplate=f"<b>{model_name}</b><br>%{{x|%d %b %H:%M}}: <b>%{{y:.2f}} µg/m³</b><extra></extra>",
+            )
+        )
+
+    # Ground-truth observed PM2.5 across t..t+5 (for historical verification mode)
+    if actual_vals_h6 is not None and observed_flags_h6 is not None:
+        actual_series = [v if ok else np.nan for v, ok in zip(actual_vals_h6, observed_flags_h6, strict=False)]
+        if any(observed_flags_h6):
+            fig.add_trace(
+                go.Scatter(
+                    x=[last_ts, *future_ts.tolist()],
+                    y=[last_pm, *actual_series],
+                    mode="lines+markers",
+                    name="Aktual Sensor (t s.d. t+5)",
+                    line={"color": "#0b1324", "width": 2.1},
+                    marker={
+                        "size": [0] + [12] * len(actual_series),
+                        "color": "#0b1324",
+                        "symbol": "star",
+                        "line": {"width": 1.4, "color": "#fbbf24"},
+                    },
+                    hovertemplate="<b>Aktual Sensor Asli</b><br>%{x|%d %b %H:%M}: <b>%{y:.1f} µg/m³</b><extra></extra>",
+                )
+            )
+
+    fig.add_hline(
+        y=150.0,
+        line_dash="dot",
+        line_color="#dc2626",
+        line_width=1.4,
+        annotation_text="Ambang Alarm EPA (>150 µg/m³)",
+        annotation_position="top left",
+        annotation_font_color="#b91c1c",
+        annotation_bgcolor="rgba(255, 255, 255, 0.88)",
+        annotation_bordercolor="rgba(220, 38, 38, 0.30)",
+        annotation_borderpad=3,
+    )
+
+    fig.update_layout(PLOTLY_LAYOUT_DEFAULTS)
+    fig.update_layout(
+        title={
+            "text": (
+                f"Lintasan Ramalan 6 Jam ke Depan "
+                f"({future_ts[0].strftime('%d %b %Y %H:%M')} s.d. {future_ts[-1].strftime('%H:%M')})"
+            )
+        },
+        xaxis_title="Waktu (24 Jam Histori + 6 Jam Ramalan H+1..H+6)",
+        yaxis_title="Konsentrasi PM2.5 (µg/m³)",
+        yaxis={"range": [0, y_ceiling]},
+        hovermode="x unified",
+        height=520,
+        margin={"l": 54, "r": 26, "t": 62, "b": 122},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.24,
+            "xanchor": "center",
+            "x": 0.5,
+            "bgcolor": "rgba(255, 255, 255, 0.65)",
+        },
+    )
+    return fig

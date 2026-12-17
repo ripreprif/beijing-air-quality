@@ -24,13 +24,18 @@ class SupervisedWindowPackage:
     Attributes:
         X_3d: 3D sequence tensor of shape ``(n_samples, lookback, n_features)``.
         X_df: 2D tabular DataFrame of shape ``(n_samples, lookback * n_features)``.
-        y_raw: Target PM2.5 array in original ``µg/m³`` units.
-        y_scaled: Target PM2.5 array scaled to ``[0, 1]`` using Train min/max.
-        y_log_scaled: ``log1p(PM2.5)`` array scaled to ``[0, 1]`` using Train min/max.
-        y_naive_raw: Naive persistence baseline ``y_{t-1}`` in ``µg/m³``.
-        is_observed: Boolean mask indicating genuine sensor observations at target hour ``t``.
+        y_raw: Target PM2.5 array in original ``µg/m³`` units: shape ``(n_samples,)``
+            for ``horizon=1`` or ``(n_samples, horizon)`` for ``horizon > 1``.
+        y_scaled: Target PM2.5 array scaled to ``[0, 1]`` using Train min/max: shape
+            ``(n_samples,)`` for ``horizon=1`` or ``(n_samples, horizon)`` for ``horizon > 1``.
+        y_log_scaled: ``log1p(PM2.5)`` array scaled to ``[0, 1]`` using Train min/max: shape
+            ``(n_samples,)`` for ``horizon=1`` or ``(n_samples, horizon)`` for ``horizon > 1``.
+        y_naive_raw: Naive persistence baseline ``y_{t-1}`` in ``µg/m³``: shape ``(n_samples,)``
+            for ``horizon=1`` or tiled ``(n_samples, horizon)`` for ``horizon > 1``.
+        is_observed: Boolean mask indicating genuine sensor observations at target hour ``t``
+            (shape ``(n_samples,)``) or target steps ``t..t+horizon-1`` (shape ``(n_samples, horizon)``).
         max_window_gap: Maximum consecutive missing-hour gap inside the lookback window.
-        timestamps: DatetimeIndex corresponding to each target hour ``t``.
+        timestamps: DatetimeIndex corresponding to each forecast origin target hour ``t``.
     """
 
     X_3d: np.ndarray
@@ -59,6 +64,27 @@ class TimesFMRollingQueries:
     contexts: list[np.ndarray]
     past_only_covariates: list[np.ndarray] | None
     past_future_covariates: list[np.ndarray] | None
+
+
+@dataclass(frozen=True)
+class TimesFMH6ForecastArrays:
+    """Validated multi-horizon TimesFM v3.0 predictions and quantiles extracted from Parquet.
+
+    Attributes:
+        timestamps: Forecast origin timestamps ``t`` of length ``N`` (``8,755`` for full Val/Test).
+        y_pred: Point forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q10: 10th-percentile quantile forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q90: 90th-percentile quantile forecasts of shape ``(N, horizon)`` in ``µg/m³``.
+        q50: Optional 50th-percentile quantile forecasts of shape ``(N, horizon)``.
+        inference_seconds: Total GPU/CPU inference runtime recorded in the Parquet file.
+    """
+
+    timestamps: pd.DatetimeIndex
+    y_pred: np.ndarray
+    q10: np.ndarray
+    q90: np.ndarray
+    q50: np.ndarray | None
+    inference_seconds: float
 
 
 def clean_raw_sensor_frame(
@@ -246,24 +272,94 @@ def make_tabular_feature_names(hourly_cols: list[str], lookback: int) -> list[st
     return [f"{col}_lag{step:02d}h" for step in range(lookback, 0, -1) for col in hourly_cols]
 
 
+def inverse_pm25(y_scaled: np.ndarray, target_scaler: MinMaxScaler) -> np.ndarray:
+    """Inverts scaled PM2.5 values from ``[0, 1]`` back to ``µg/m³`` for 1D ``(N,)`` or 2D ``(N, H)`` arrays.
+
+    Args:
+        y_scaled: Scaled PM2.5 array of shape ``(N,)``, ``(N, H)``, or any array-like shape.
+        target_scaler: ``MinMaxScaler`` fitted strictly on the Train target column.
+
+    Returns:
+        Unscaled ``np.ndarray`` in ``µg/m³`` preserving the exact input shape.
+    """
+    arr = np.asarray(y_scaled, dtype=np.float64)
+    orig_shape = arr.shape
+    unscaled = target_scaler.inverse_transform(arr.reshape(-1, 1))
+    return np.asarray(unscaled, dtype=np.float64).reshape(orig_shape)
+
+
+def inverse_log_pm25(y_log_scaled: np.ndarray, target_log_scaler: MinMaxScaler) -> np.ndarray:
+    """Inverts scaled ``log1p(PM2.5)`` values back to ``µg/m³`` for 1D ``(N,)`` or 2D ``(N, H)`` arrays.
+
+    Args:
+        y_log_scaled: Scaled ``log1p(PM2.5)`` array of shape ``(N,)`` or ``(N, H)``.
+        target_log_scaler: ``MinMaxScaler`` fitted strictly on Train ``log1p(pm2.5)``.
+
+    Returns:
+        Unscaled ``np.ndarray`` in ``µg/m³`` preserving the exact input shape.
+    """
+    arr = np.asarray(y_log_scaled, dtype=np.float64)
+    orig_shape = arr.shape
+    unscaled_log = target_log_scaler.inverse_transform(arr.reshape(-1, 1))
+    return np.asarray(np.expm1(unscaled_log), dtype=np.float64).reshape(orig_shape)
+
+
+def build_train_clean_mask(
+    is_observed: np.ndarray,
+    max_window_gap: np.ndarray,
+    max_allowed_train_gap: int = 24,
+) -> np.ndarray:
+    """Computes the boolean filter for genuine, low-gap Train windows (supports 1D H=1 and 2D H>1).
+
+    For multi-horizon targets ``(N, H)``, requires all ``H`` target steps to be genuine sensor
+    observations (``is_observed.all(axis=1)``) and the lookback window gap to be at most
+    ``max_allowed_train_gap`` hours.
+
+    Args:
+        is_observed: Boolean array of shape ``(N,)`` (H=1) or ``(N, H)`` (H>1).
+        max_window_gap: 1D integer array of shape ``(N,)`` holding maximum gap length inside each lookback.
+        max_allowed_train_gap: Maximum tolerated consecutive missing hours inside the lookback window.
+
+    Returns:
+        1D boolean mask of shape ``(N,)``.
+    """
+    obs_arr = np.asarray(is_observed, dtype=bool)
+    if obs_arr.ndim == 2:
+        target_obs = obs_arr.all(axis=1)
+    elif obs_arr.ndim == 1:
+        target_obs = obs_arr
+    else:
+        raise ValueError(f"is_observed must be 1D or 2D, got ndim={obs_arr.ndim}.")
+    gap_arr = np.asarray(max_window_gap)
+    return np.asarray(target_obs & (gap_arr <= max_allowed_train_gap), dtype=bool)
+
+
 def build_supervised_windows(
     scaled_frame: pd.DataFrame,
     y_scaled_arr: np.ndarray,
     y_log_arr: np.ndarray,
     meta_frame: pd.DataFrame,
     lookback: int = 24,
+    horizon: int = 1,
     target_col: str = "pm2.5",
     prev_scaled_frame: pd.DataFrame | None = None,
     prev_meta_frame: pd.DataFrame | None = None,
 ) -> SupervisedWindowPackage:
     """Builds 2D and 3D sliding-window matrices strictly respecting the Serving Feature Boundary.
 
+    Supports both 1-step-ahead forecasting (``horizon=1``, returning 1D target/mask arrays
+    for full backward compatibility) and direct multi-horizon forecasting (``horizon > 1``,
+    returning 2D ``(n_samples, horizon)`` target/mask matrices for steps ``t .. t + horizon - 1``).
+    For ``horizon > 1``, the final ``horizon - 1`` rows of the split are trimmed independently
+    so no multi-step target ever crosses into the next chronological split/year.
+
     Args:
         scaled_frame: Scaled hourly feature DataFrame for the current split.
         y_scaled_arr: 1D scaled target array for the current split.
         y_log_arr: 1D scaled ``log1p`` target array for the current split.
         meta_frame: Unscaled imputed DataFrame containing ``pm2.5``, ``is_observed``, and ``gap_length``.
-        lookback: Lookback window size in hours.
+        lookback: Lookback window size in hours (default ``24``).
+        horizon: Forecast horizon in hours (default ``1``; set ``6`` for ``t..t+5``).
         target_col: Target column name verified not to appear directly in ``X_df``.
         prev_scaled_frame: Optional preceding split's scaled features to preserve boundary continuity.
         prev_meta_frame: Optional preceding split's metadata frame for boundary continuity.
@@ -272,37 +368,72 @@ def build_supervised_windows(
         Populated ``SupervisedWindowPackage`` instance.
 
     Raises:
-        AssertionError: If the Serving Feature Boundary is violated.
+        ValueError: If parameters are invalid, row counts are insufficient, or the Serving Feature Boundary is violated.
     """
+    if lookback < 1:
+        raise ValueError(f"lookback must be >= 1, got {lookback}.")
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}.")
+
     scaled_vals = scaled_frame.to_numpy(dtype=np.float32)
     raw_pm25 = meta_frame[target_col].to_numpy(dtype=np.float32)
     obs_flags = meta_frame["is_observed"].to_numpy(dtype=bool)
     gap_lens = meta_frame["gap_length"].to_numpy(dtype=np.int32)
+    y_scaled_1d = np.asarray(y_scaled_arr, dtype=np.float32).ravel()
+    y_log_1d = np.asarray(y_log_arr, dtype=np.float32).ravel()
 
+    n_rows = len(meta_frame)
+    if len(scaled_vals) != n_rows or len(y_scaled_1d) != n_rows or len(y_log_1d) != n_rows:
+        raise ValueError("scaled_frame, y_scaled_arr, y_log_arr, and meta_frame must have identical lengths.")
+
+    tail_trim = horizon - 1
     if prev_scaled_frame is not None and prev_meta_frame is not None:
+        if len(prev_scaled_frame) < lookback or len(prev_meta_frame) < lookback:
+            raise ValueError(f"Preceding frames must contain at least lookback={lookback} rows.")
         ext_x = np.vstack([prev_scaled_frame.to_numpy(dtype=np.float32)[-lookback:], scaled_vals])
         ext_pm25 = np.concatenate([prev_meta_frame[target_col].to_numpy(dtype=np.float32)[-lookback:], raw_pm25])
         ext_gap = np.concatenate([np.zeros(lookback, dtype=np.int32), gap_lens])
-        y_sc, y_lg, y_rw, obs = y_scaled_arr, y_log_arr, raw_pm25, obs_flags
-        timestamps = pd.DatetimeIndex(meta_frame.index)
+        target_start = 0
     else:
         ext_x, ext_pm25, ext_gap = scaled_vals, raw_pm25, gap_lens
-        y_sc = y_scaled_arr[lookback:]
-        y_lg = y_log_arr[lookback:]
-        y_rw = raw_pm25[lookback:]
-        obs = obs_flags[lookback:]
-        timestamps = pd.DatetimeIndex(meta_frame.index[lookback:])
+        target_start = lookback
 
-    n_samples = len(y_rw)
+    n_samples = (n_rows - target_start) - tail_trim
+    if n_samples <= 0:
+        raise ValueError(
+            f"Not enough rows ({n_rows}) to construct windows with lookback={lookback} and horizon={horizon}."
+        )
+
+    end_pos = target_start + n_samples
+    timestamps = pd.DatetimeIndex(meta_frame.index[target_start:end_pos])
+
     n_features = ext_x.shape[1]
     x_3d = np.empty((n_samples, lookback, n_features), dtype=np.float32)
-    y_naive = np.empty(n_samples, dtype=np.float32)
+    y_naive_1d = np.empty(n_samples, dtype=np.float32)
     max_gap = np.empty(n_samples, dtype=np.int32)
 
     for i in range(n_samples):
         x_3d[i] = ext_x[i : i + lookback]
-        y_naive[i] = ext_pm25[i + lookback - 1]
+        y_naive_1d[i] = ext_pm25[i + lookback - 1]
         max_gap[i] = ext_gap[i : i + lookback].max()
+
+    if horizon == 1:
+        y_rw = raw_pm25[target_start:end_pos].astype(np.float32)
+        y_sc = y_scaled_1d[target_start:end_pos].astype(np.float32)
+        y_lg = y_log_1d[target_start:end_pos].astype(np.float32)
+        obs = obs_flags[target_start:end_pos].astype(bool)
+        y_naive: np.ndarray = y_naive_1d
+    else:
+        y_rw = np.empty((n_samples, horizon), dtype=np.float32)
+        y_sc = np.empty((n_samples, horizon), dtype=np.float32)
+        y_lg = np.empty((n_samples, horizon), dtype=np.float32)
+        obs = np.empty((n_samples, horizon), dtype=bool)
+        for step in range(horizon):
+            y_rw[:, step] = raw_pm25[target_start + step : end_pos + step]
+            y_sc[:, step] = y_scaled_1d[target_start + step : end_pos + step]
+            y_lg[:, step] = y_log_1d[target_start + step : end_pos + step]
+            obs[:, step] = obs_flags[target_start + step : end_pos + step]
+        y_naive = np.tile(y_naive_1d[:, None], (1, horizon))
 
     col_names = make_tabular_feature_names(scaled_frame.columns.tolist(), lookback)
     x_df = pd.DataFrame(x_3d.reshape(n_samples, -1), index=timestamps, columns=col_names)
@@ -313,9 +444,9 @@ def build_supervised_windows(
     return SupervisedWindowPackage(
         X_3d=x_3d,
         X_df=x_df,
-        y_raw=y_rw.astype(np.float32),
-        y_scaled=y_sc.astype(np.float32),
-        y_log_scaled=y_lg.astype(np.float32),
+        y_raw=y_rw,
+        y_scaled=y_sc,
+        y_log_scaled=y_lg,
         y_naive_raw=y_naive,
         is_observed=obs,
         max_window_gap=max_gap,
@@ -409,28 +540,53 @@ def prepare_timesfm_rolling_queries(
 ) -> TimesFMRollingQueries:
     """Creates causal rolling-context windows of length ``context_len`` for TimesFM v3.0.
 
+    When ``horizon > 1`` (e.g. ``horizon=6``), trims the final ``horizon - 1`` timestamps of the
+    split independently so neither multi-step targets nor deterministic future calendar covariates
+    ``[t - context_len .. t + horizon - 1]`` ever cross into the next chronological split/year
+    (producing ``8,755`` windows for full 8,760-hour Validation and Test years).
+
     Args:
         panel: Continuous causal panel produced by ``build_timesfm_causal_panel``.
         split_start_dt: Start timestamp of the evaluation split.
         split_end_dt: End timestamp of the evaluation split.
         context_len: Historical context window length ending strictly at ``t - 1``.
-        horizon: Forecast horizon length (default ``1`` hour).
-        include_covariates: Whether to populate past-only weather and past-future calendar covariates.
+        horizon: Forecast horizon length (default ``1`` hour; set ``6`` for ``t..t+5``).
+        include_covariates: Whether to populate strict-causal past-only weather ``(12, context_len)``
+            and deterministic past-future calendar covariates ``(4, context_len + horizon)``.
         features_cfg: Optional feature schema configuration.
 
     Returns:
         Immutable ``TimesFMRollingQueries`` bundle.
 
     Raises:
-        ValueError: If ``split_start_dt`` has fewer than ``context_len`` preceding hours.
+        ValueError: If ``horizon < 1``, ``context_len < 1``, or split bounds lack required history.
     """
+    if context_len < 1:
+        raise ValueError(f"context_len must be >= 1, got {context_len}.")
+    if horizon < 1:
+        raise ValueError(f"horizon must be >= 1, got {horizon}.")
+
     cfg = features_cfg or FeaturesConfig()
     mask = (panel.index >= split_start_dt) & (panel.index <= split_end_dt)
     target_indices = np.flatnonzero(mask)
     if len(target_indices) == 0:
         raise ValueError(f"No timestamps found between {split_start_dt} and {split_end_dt}.")
+
+    tail_trim = horizon - 1
+    if tail_trim > 0:
+        if len(target_indices) <= tail_trim:
+            raise ValueError(
+                f"Split between {split_start_dt} and {split_end_dt} has only {len(target_indices)} rows, "
+                f"not enough for horizon={horizon}."
+            )
+        target_indices = target_indices[:-tail_trim]
+
     if int(target_indices[0]) < context_len:
         raise ValueError(f"First target index ({target_indices[0]}) is smaller than context_len ({context_len}).")
+    if int(target_indices[-1]) + horizon > len(panel):
+        raise ValueError(
+            f"Last target index ({target_indices[-1]}) + horizon ({horizon}) exceeds panel length ({len(panel)})."
+        )
 
     pm25_series = panel[cfg.target_col].to_numpy(dtype=np.float32)
     contexts: list[np.ndarray] = []
@@ -459,6 +615,65 @@ def prepare_timesfm_rolling_queries(
         contexts=contexts,
         past_only_covariates=po_list,
         past_future_covariates=pf_list,
+    )
+
+
+def extract_timesfm_h6_arrays(
+    frame: pd.DataFrame,
+    expected_timestamps: pd.DatetimeIndex | None = None,
+    horizon: int = 6,
+) -> TimesFMH6ForecastArrays:
+    """Validates and extracts ``(N, horizon)`` point and quantile arrays from a TimesFM H=6 Parquet DataFrame.
+
+    Args:
+        frame: DataFrame loaded from a Colab-generated ``artifacts/h6/timesfm3_*_h6_*.parquet`` file.
+        expected_timestamps: Optional ``DatetimeIndex`` to verify exact 1-to-1 timestamp alignment.
+        horizon: Expected multi-horizon step count (default ``6``).
+
+    Returns:
+        Validated ``TimesFMH6ForecastArrays`` with non-negative ``float32`` matrices of shape ``(N, horizon)``.
+
+    Raises:
+        ValueError: If required columns are missing, NaNs are present, or shapes/timestamps do not match.
+    """
+    pred_cols = [f"y_pred_h{step}" for step in range(1, horizon + 1)]
+    q10_cols = [f"q10_h{step}" for step in range(1, horizon + 1)]
+    q90_cols = [f"q90_h{step}" for step in range(1, horizon + 1)]
+    q50_cols = [f"q50_h{step}" for step in range(1, horizon + 1)]
+
+    missing = [c for c in (*pred_cols, *q10_cols, *q90_cols) if c not in frame.columns]
+    if missing:
+        raise ValueError(f"Missing required TimesFM H={horizon} columns: {missing}")
+
+    ts = pd.DatetimeIndex(frame.index)
+    if expected_timestamps is not None:
+        exp_ts = pd.DatetimeIndex(expected_timestamps)
+        if len(ts) != len(exp_ts) or not (ts == exp_ts).all():
+            raise ValueError(
+                f"TimesFM H={horizon} timestamps mismatch: got {len(ts)} rows ({ts.min()}..{ts.max()}), "
+                f"expected {len(exp_ts)} rows ({exp_ts.min()}..{exp_ts.max()})."
+            )
+
+    y_pred = np.clip(frame[pred_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q10 = np.clip(frame[q10_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q90 = np.clip(frame[q90_cols].to_numpy(dtype=np.float32), 0.0, None)
+    q50 = (
+        np.clip(frame[q50_cols].to_numpy(dtype=np.float32), 0.0, None)
+        if all(c in frame.columns for c in q50_cols)
+        else None
+    )
+
+    if np.isnan(y_pred).any() or np.isnan(q10).any() or np.isnan(q90).any():
+        raise ValueError(f"TimesFM H={horizon} Parquet contains NaN values in point or quantile forecasts.")
+
+    infer_sec = float(frame["inference_seconds"].iloc[0]) if "inference_seconds" in frame.columns else 0.0
+    return TimesFMH6ForecastArrays(
+        timestamps=ts,
+        y_pred=y_pred,
+        q10=q10,
+        q90=q90,
+        q50=q50,
+        inference_seconds=infer_sec,
     )
 
 

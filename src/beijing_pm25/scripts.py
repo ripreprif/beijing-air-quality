@@ -41,6 +41,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Train and evaluate only scikit-learn pipelines + baselines.",
     )
+    train_p.add_argument(
+        "--horizon",
+        type=int,
+        choices=[1, 6],
+        default=1,
+        help="Forecast horizon in hours: 1 (default 1-step) or 6 (multi-horizon t..t+5).",
+    )
 
     subparsers.add_parser("leaderboard", help="Display the persisted 2014 Test leaderboard.")
 
@@ -80,8 +87,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "train":
         orchestrator = TrainingOrchestrator(cfg)
-        board = orchestrator.run(include_timesfm=not bool(args.skip_timesfm))
-        print("=== FINAL TEST 2014 LEADERBOARD ===")
+        if int(args.horizon) > 1:
+            board = orchestrator.run_multi_horizon(
+                horizon=int(args.horizon),
+                include_timesfm=not bool(args.skip_timesfm),
+            )
+            print(f"=== MULTI-HORIZON (H={args.horizon}) TEST 2014 AGGREGATE LEADERBOARD ===")
+        else:
+            board = orchestrator.run(include_timesfm=not bool(args.skip_timesfm))
+            print("=== FINAL TEST 2014 LEADERBOARD ===")
         print(board.to_string())
         return 0
 
